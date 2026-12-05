@@ -40,7 +40,7 @@ async def lifespan(app: fastapi.FastAPI):
 
     threading.Timer(1.0, open_manager).start()
 
-    app.state.manager_connections = 0
+    app.state.manager_connections = {}
     app.state.manager_disconnected_at = None
     watchdog = asyncio.create_task(watch_manager(app))
     try:
@@ -57,7 +57,7 @@ async def watch_manager(app: fastapi.FastAPI):
     while not app.state.shutting_down:
         await asyncio.sleep(0.5)
         disconnected_at = app.state.manager_disconnected_at
-        if (app.state.manager_connections == 0
+        if (not app.state.manager_connections
                 and disconnected_at is not None
                 and time.monotonic() - disconnected_at >= 1):
             if begin_shutdown(app, "Manager disconnected; automatic shutdown"):
@@ -117,11 +117,15 @@ def home(request: Request) -> fastapi.Response:
 async def stream_logs(request: Request):
     async def generate_events():
         app = request.app
-        app.state.manager_connections += 1
+        manager_id = request.query_params.get("manager_id") or str(id(request))
+        connection = object()
+        app.state.manager_connections[manager_id] = connection
         app.state.manager_disconnected_at = None
         last_seen_id = 0
         try:
-            while not app.state.shutting_down and not await request.is_disconnected():
+            while (not app.state.shutting_down
+                   and app.state.manager_connections.get(manager_id) is connection
+                   and not await request.is_disconnected()):
                 new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id)
                 if app.state.shutting_down:
                     break
@@ -131,15 +135,27 @@ async def stream_logs(request: Request):
                 if not new_logs:
                     yield ": heartbeat\n\n"
         finally:
-            app.state.manager_connections -= 1
-            if app.state.manager_connections == 0:
-                app.state.manager_disconnected_at = time.monotonic()
+            if app.state.manager_connections.get(manager_id) is connection:
+                del app.state.manager_connections[manager_id]
+                if not app.state.manager_connections:
+                    app.state.manager_disconnected_at = time.monotonic()
 
     log_stream = StreamingResponse(
         generate_events(),
         media_type="text/event-stream"
     )
     return log_stream
+
+@app.post("/manager/disconnect", status_code=204)
+async def manager_disconnect(request: Request, manager_id: str):
+    if request.headers.get("origin") != "http://127.0.0.1:8000":
+        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
+    state = request.app.state
+    if state.manager_connections.pop(manager_id, None) is not None:
+        if not state.manager_connections:
+            state.manager_disconnected_at = time.monotonic()
+    return fastapi.Response(status_code=204)
+
 
 @app.get("/config")
 def get_config() -> NaifyConfig:
