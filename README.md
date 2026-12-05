@@ -2,7 +2,7 @@
 
 **Markdown 이미지 URL을 NovelAI 이미지 생성 요청으로 연결하는 로컬 서버**
 
-Naify는 URL의 `prompt` 매개변수로 이미지 생성 요청을 받고, NovelAI API로 WebP 이미지를 생성해 반환하는 프로그램입니다. Markdown의 `![](URL)` 문법으로 사용할 수 있으며, 동일한 프롬프트로 생성한 이미지는 로컬에 캐시합니다.
+Naify는 URL의 프롬프트로 이미지 생성 요청을 받고, NovelAI API로 WebP 이미지를 생성해 반환하는 프로그램입니다. Markdown의 `![](URL)` 문법으로 사용할 수 있으며, 동일한 프롬프트로 생성한 이미지는 로컬에 캐시합니다.
 
 > **개발 상태: v1.2.0 개발 중 (Windows EXE는 별도 빌드·릴리스 필요)**
 >
@@ -52,13 +52,23 @@ python main.py
 
 Naify를 실행하고 API 키를 설정한 다음 Markdown에 이미지 URL을 넣습니다.
 
+신규 축약 URL (HTTP 기본 포트 80):
+
+```markdown
+![](http://127.1/?2girls,bedroom;blonde_hair;black_hair)
+```
+
+형식은 `http://127.1/?prompt;char1;char2;char3`이며 후행 캐릭터 슬롯은 생략할 수 있습니다. 세미콜론 자체를 프롬프트에 넣으려면 `%3B`로 인코딩합니다. 기존 URL과 동일한 프롬프트는 동일한 캐시 ID를 사용합니다. 80번 포트를 사용할 수 없는 경우 기존 8000번 포트에서 `http://127.1:8000/?prompt`를 사용할 수 있습니다. Android/Termux에서는 80번 포트 바인딩 권한이 제한될 수 있습니다.
+
+기존 URL도 계속 지원합니다.
+
 ```markdown
 ![생성된 이미지](http://127.0.0.1:8000/get_image?prompt=1girl%2C%20blue%20eyes)
 ```
 
 동작 순서는 다음과 같습니다.
 
-1. `/get_image?prompt=...`로 이미지 요청을 받습니다.
+1. 축약 URL 또는 `/get_image?prompt=...`로 이미지 요청을 받습니다.
 2. 프롬프트의 SHA-256 해시를 이미지 ID로 사용하여 캐시를 조회합니다.
 3. 캐시가 없으면 생성 요청을 큐에 넣고 NovelAI 스트리밍 API로 전송합니다. 생성 단계는 관리자 화면에 표시됩니다.
 4. 반환된 WebP 이미지를 캐시에 저장하고 요청한 클라이언트에 전달합니다.
