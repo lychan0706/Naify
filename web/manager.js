@@ -274,6 +274,15 @@ async function saveApiKey() {
 
 // 05. 캐시 갤러리.
 let cacheGalleryVersion = 0;
+const regeneratedImageVersions = new Map();
+
+/** 파일 수정 시각을 이용한 동일 이미지 ID의 브라우저 캐시 우회. */
+function getCacheImageUrl(image) {
+    const revision = regeneratedImageVersions.get(image.id) ?? 0;
+    const imageUrl = `/cache/image/${encodeURIComponent(image.id)}?v=${encodeURIComponent(image.modified_at)}-${revision}`;
+
+    return imageUrl;
+}
 
 /** 캐시 이미지의 미리보기 및 삭제 버튼 DOM 구성. */
 function createCacheImageElement(image) {
@@ -283,7 +292,7 @@ function createCacheImageElement(image) {
     const preview = document.createElement("img");
     const caption = document.createElement("figcaption");
 
-    const imageUrl = `/cache/image/${encodeURIComponent(image.id)}`;
+    const imageUrl = getCacheImageUrl(image);
     const openImage = document.createElement("button");
     openImage.type = "button";
     openImage.className = "cache-image-link";
@@ -347,6 +356,15 @@ async function loadCacheGallery() {
         const sizeMB = (data.cache_size / (1024 * 1024)).toFixed(2);
         statusElement.textContent = `저장된 이미지 ${data.image_count}개 · 사용 용량 ${sizeMB} MB`;
         renderCacheGallery(data.images);
+
+        // 상세 화면의 선택 이미지와 갱신된 캐시 파일 정보 동기화.
+        if (selectedCacheImage) {
+            const updatedImage = data.images.find(image => image.id === selectedCacheImage.id);
+            if (updatedImage && updatedImage.modified_at !== selectedCacheImage.modified_at) {
+                selectedCacheImage = updatedImage;
+                getInput("image-dialog-preview").src = getCacheImageUrl(updatedImage);
+            }
+        }
     } catch (error) {
         if (version !== cacheGalleryVersion) return;
         statusElement.textContent = "캐시 목록을 불러오지 못했습니다.";
@@ -358,7 +376,7 @@ async function loadCacheGallery() {
 let selectedCacheImage = null;
 let imageDialogVersion = 0;
 let selectedImageRegenerable = false;
-let regenerationBusy = false;
+const regeneratingImages = new Set();
 
 /** 재생성 버튼의 활성 상태 변경. */
 function setRegenerationButtonsDisabled(disabled) {
@@ -366,9 +384,11 @@ function setRegenerationButtonsDisabled(disabled) {
     getInput("image-regenerate-current").disabled = disabled;
 }
 
-/** 현재 선택 및 전역 재생성 상태에 따른 버튼 활성화. */
+/** 선택 이미지의 재생성 가능 여부 및 개별 요청 상태에 따른 버튼 활성화. */
 function syncRegenerationButtons() {
-    setRegenerationButtonsDisabled(regenerationBusy || !selectedImageRegenerable);
+    const disabled = !selectedCacheImage || !selectedImageRegenerable
+        || regeneratingImages.has(selectedCacheImage.id);
+    setRegenerationButtonsDisabled(disabled);
 }
 
 /** 선택 이미지 상세 표시 및 재생성 정보 조회. */
@@ -377,7 +397,7 @@ async function showImageDialog(image) {
     selectedCacheImage = image;
     selectedImageRegenerable = false;
     const imageId = image.id;
-    getInput("image-dialog-preview").src = `/cache/image/${encodeURIComponent(imageId)}`;
+    getInput("image-dialog-preview").src = getCacheImageUrl(image);
     getInput("image-dialog-path").value = image.path;
     getInput("image-dialog-status").textContent = "재생성 정보 확인 중...";
     setRegenerationButtonsDisabled(true);
@@ -389,8 +409,9 @@ async function showImageDialog(image) {
         if (version !== imageDialogVersion || selectedCacheImage?.id !== imageId) return;
         selectedImageRegenerable = Boolean(data.available);
         syncRegenerationButtons();
-        getInput("image-dialog-status").textContent = data.available
-            ? "" : "이 이미지에는 Naify 재생성 정보가 없습니다.";
+        getInput("image-dialog-status").textContent = regeneratingImages.has(imageId)
+            ? "재생성 대기 또는 진행 중..."
+            : data.available ? "" : "이 이미지에는 Naify 재생성 정보가 없습니다.";
     } catch (error) {
         if (version === imageDialogVersion && selectedCacheImage?.id === imageId) {
             getInput("image-dialog-status").textContent = "재생성 정보를 읽지 못했습니다.";
@@ -400,12 +421,14 @@ async function showImageDialog(image) {
 
 /** 선택 이미지 재생성 및 캐시 갱신. */
 async function regenerateSelectedImage(mode) {
-    if (!selectedCacheImage || regenerationBusy) return;
+    if (!selectedCacheImage || !selectedImageRegenerable) return;
     const imageId = selectedCacheImage.id;
+    if (regeneratingImages.has(imageId)) return;
+
     const status = getInput("image-dialog-status");
-    regenerationBusy = true;
-    setRegenerationButtonsDisabled(true);
-    status.textContent = "재생성 요청 중...";
+    regeneratingImages.add(imageId);
+    syncRegenerationButtons();
+    status.textContent = "재생성 대기 또는 진행 중...";
     try {
         const response = await fetch(`/cache/image/${encodeURIComponent(imageId)}/regenerate/${mode}`, {
             method: "POST",
@@ -415,10 +438,13 @@ async function regenerateSelectedImage(mode) {
             const payload = await response.json().catch(() => null);
             throw new Error(payload?.detail || `HTTP ${response.status}`);
         }
+        // 파일 수정 시각의 정밀도와 무관한 재생성 이미지 URL 갱신.
+        const revision = regeneratedImageVersions.get(imageId) ?? 0;
+        regeneratedImageVersions.set(imageId, revision + 1);
         await loadCacheGallery();
         if (selectedCacheImage?.id === imageId) {
             // 동일 해시의 이미지 교체에 따른 브라우저 캐시 우회.
-            getInput("image-dialog-preview").src = `/cache/image/${encodeURIComponent(imageId)}?t=${Date.now()}`;
+            getInput("image-dialog-preview").src = getCacheImageUrl(selectedCacheImage);
             showTemporaryStatus(status, "재생성 완료!");
         }
     } catch (error) {
@@ -426,7 +452,7 @@ async function regenerateSelectedImage(mode) {
             showTemporaryStatus(status, `재생성 실패: ${error.message}`, 7000);
         }
     } finally {
-        regenerationBusy = false;
+        regeneratingImages.delete(imageId);
         syncRegenerationButtons();
     }
 }
