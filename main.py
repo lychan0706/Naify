@@ -55,11 +55,11 @@ async def lifespan(app: fastapi.FastAPI):
 
 async def watch_manager(app: fastapi.FastAPI):
     while not app.state.shutting_down:
-        await asyncio.sleep(1)
+        await asyncio.sleep(0.5)
         disconnected_at = app.state.manager_disconnected_at
         if (app.state.manager_connections == 0
                 and disconnected_at is not None
-                and time.monotonic() - disconnected_at >= 15):
+                and time.monotonic() - disconnected_at >= 1):
             if begin_shutdown(app, "Manager disconnected; automatic shutdown"):
                 return
 
