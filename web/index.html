@@ -11,14 +11,7 @@
     <header class="page-header">
         <h1>Naify</h1>
         <p>이미지 생성 및 설정 관리🥰</p>
-        <div class="server-close-notice" role="note">
-            <p>
-                <strong>안내:</strong>
-                브라우저 탭을 닫아도 Naify 서버는 계속 실행됩니다.<br>
-                완전히 종료하려면 페이지 하단의
-                <strong>Naify 종료</strong> 버튼을 사용하세요.
-            </p>
-        </div>
+        <p class="manager-close-hint">Manager 탭을 닫으면 Naify가 자동으로 종료됩니다.</p>
     </header>
 
     <section class="settings-card preset-panel">
@@ -172,15 +165,6 @@
     <div class="save-actions">
         <p id="save-status" role="status"></p>
         <button type="button" id="save-button">설정 저장</button>
-        <button type="button" id="shutdown-button" class="danger-button">Naify 종료</button>
-    </div>
-
-    <!-- 브라우저 정책상 탭을 닫을 수 없을 때 보여줄 종료 완료 화면 -->
-    <div id="shutdown-screen" class="shutdown-screen" hidden>
-        <div class="shutdown-message">
-            <h2>Naify 종료 요청 접수.</h2>
-            <p>이미지 생성 작업을 마친 뒤 서버가 종료됩니다. 이 탭을 닫아도 좋습니다.</p>
-        </div>
     </div>
 
     <script>
@@ -665,52 +649,6 @@
             }
         }
 
-        // ------------------------------------------------------------
-        // 10. Naify 서버 종료
-        //    종료 요청은 즉시 응답하고, Python은 기존 이미지 작업을 마친 뒤 종료한다.
-        //    브라우저가 탭 자동 닫기를 허용하지 않으면 종료 안내 화면을 보여준다.
-        // ------------------------------------------------------------
-        async function shutdownNaify() {
-            const confirmed = confirm(
-                "Naify를 종료하시겠습니까?\n진행 중인 이미지 생성이 끝나면 서버가 종료됩니다."
-            );
-
-            if (!confirmed) {
-                return;
-            }
-
-            const button = getInput("shutdown-button");
-            const statusElement = getInput("save-status");
-            button.disabled = true;
-            statusElement.textContent = "종료 요청 중...";
-
-            // SSE 연결을 먼저 닫아 서버 종료를 가로막지 않도록 한다.
-            closeServerLogs();
-
-            try {
-                const response = await fetch("/shutdown", {
-                    method: "POST",
-                    headers: { "X-Naify-Action": "shutdown" }
-                });
-
-                if (!response.ok && response.status !== 409) {
-                    throw new Error(`서버 종료 요청 실패: HTTP ${response.status}`);
-                }
-
-                // 요청이 접수되면 서버가 종료될 수 있으므로 추가 통신은 시도하지 않는다.
-                getInput("shutdown-screen").hidden = false;
-
-                // 일반 브라우저 탭은 보안 정책상 window.close()를 거부할 수 있다.
-                // 그 경우 위 안내 화면이 그대로 남아 사용자가 직접 닫을 수 있다.
-                setTimeout(() => window.close(), 400);
-            } catch (error) {
-                showTemporaryStatus(statusElement, "종료 요청에 실패했습니다.");
-                button.disabled = false;
-                connectServerLogs(); // 종료 요청 실패 시 로그 수신 복구
-                console.error("[Naify] 종료 요청 실패:", error);
-            }
-        }
-
         // 로그 영역 오른쪽 아래 손잡이로 크기를 직접 조절한다.
         function enableLogResize() {
             const output = getInput("server-log-output");
@@ -980,7 +918,6 @@
         getInput("refresh-cache").addEventListener("click", loadCacheGallery);
         getInput("clear-cache").addEventListener("click", clearAllCache);
         getInput("cancel-pending-button").addEventListener("click", cancelPendingGenerationRequests);
-        getInput("shutdown-button").addEventListener("click", shutdownNaify);
         getInput("cache-gallery-panel").addEventListener("toggle", (event) => {
             if (event.target.open) {
                 loadCacheGallery();
