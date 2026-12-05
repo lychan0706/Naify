@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from fastapi.responses import StreamingResponse
+from fastapi import WebSocket, WebSocketDisconnect
 from fastapi import Request
 
 from core import naify_image_fetcher, naify_cache, naify_api_work
@@ -114,54 +114,54 @@ def home(request: Request) -> fastapi.Response:
     return get_image(*prompts)
 
 
-@app.get("/logs/stream")
-async def stream_logs(request: Request):
-    async def generate_events():
-        app = request.app
-        manager_id = request.query_params.get("manager_id") or str(id(request))
-        connection = object()
-        app.state.manager_connections[manager_id] = connection
-        app.state.manager_disconnected_at = None
-        print_log(content=f"Manager SSE connected | id={manager_id} | active={len(app.state.manager_connections)}")
+@app.websocket("/manager/ws")
+async def manager_socket(socket: WebSocket):
+    if socket.headers.get("origin") != "http://127.0.0.1:8000":
+        await socket.close(code=1008)
+        return
+    app = socket.app
+    if app.state.shutting_down:
+        await socket.close(code=1001)
+        return
+    await socket.accept()
+    manager_id = id(socket)
+    app.state.manager_connections[manager_id] = socket
+    app.state.manager_disconnected_at = None
+    print_log(content=f"Manager WebSocket connected | active={len(app.state.manager_connections)}")
+
+    async def receive_heartbeat():
+        while not app.state.shutting_down:
+            try:
+                message = await asyncio.wait_for(socket.receive_text(), timeout=2.0)
+            except asyncio.TimeoutError:
+                print_log(content="Manager heartbeat timeout")
+                return
+            if message == "close":
+                return
+
+    async def send_logs():
         last_seen_id = 0
+        while not app.state.shutting_down:
+            new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id)
+            for log_id, log in new_logs:
+                await socket.send_json({"id": log_id, "message": log})
+                last_seen_id = log_id
+
+    tasks = [asyncio.create_task(receive_heartbeat()), asyncio.create_task(send_logs())]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        app.state.manager_connections.pop(manager_id, None)
+        if not app.state.manager_connections:
+            app.state.manager_disconnected_at = time.monotonic()
+        print_log(content=f"Manager WebSocket ended | active={len(app.state.manager_connections)}")
         try:
-            while (not app.state.shutting_down
-                   and app.state.manager_connections.get(manager_id) is connection
-                   and not await request.is_disconnected()):
-                new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id)
-                if app.state.shutting_down:
-                    break
-                for log_id, log in new_logs:
-                    last_seen_id = log_id
-                    yield f"id: {log_id}\ndata: {json.dumps(log, ensure_ascii=False)}\n\n"
-                if not new_logs:
-                    yield ": heartbeat\n\n"
-        finally:
-            print_log(content=f"Manager SSE ended | id={manager_id} | t={time.monotonic():.3f}")
-            if app.state.manager_connections.get(manager_id) is connection:
-                del app.state.manager_connections[manager_id]
-                if not app.state.manager_connections:
-                    app.state.manager_disconnected_at = time.monotonic()
-
-    log_stream = StreamingResponse(
-        generate_events(),
-        media_type="text/event-stream"
-    )
-    return log_stream
-
-@app.post("/manager/disconnect", status_code=204)
-async def manager_disconnect(request: Request, manager_id: str):
-    print_log(content=f"Manager beacon received | id={manager_id} | origin={request.headers.get('origin')} | t={time.monotonic():.3f}")
-    if request.headers.get("origin") != "http://127.0.0.1:8000":
-        print_log(content="Manager beacon rejected | invalid origin")
-        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
-    state = request.app.state
-    matched = state.manager_connections.pop(manager_id, None) is not None
-    print_log(content=f"Manager beacon processed | matched={matched} | active={len(state.manager_connections)}")
-    if matched:
-        if not state.manager_connections:
-            state.manager_disconnected_at = time.monotonic()
-    return fastapi.Response(status_code=204)
+            await socket.close()
+        except (RuntimeError, WebSocketDisconnect, OSError):
+            pass
 
 
 @app.get("/config")
