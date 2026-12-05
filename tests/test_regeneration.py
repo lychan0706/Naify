@@ -3,6 +3,7 @@
 import io
 import tempfile
 import unittest
+from concurrent.futures import Future
 from queue import Queue
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,7 +19,7 @@ from core.naify_image_optimizer import optimize_image
 from core.naify_regeneration import make_regeneration_metadata
 
 
-class RegenerationApiTests(unittest.TestCase):
+class RegenerationApiTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls) -> None:
         image = Image.new("RGB", (24, 24), "blue")
@@ -33,7 +34,7 @@ class RegenerationApiTests(unittest.TestCase):
             )
         )
 
-    def request(self, origin="http://127.0.0.1:8000", action="regenerate-image"):
+    def request(self, origin: str | None = "http://127.0.0.1:8000", action: str = "regenerate-image") -> SimpleNamespace:
         request = SimpleNamespace(headers={"origin": origin, "x-naify-action": action})
         return request
 
@@ -46,7 +47,7 @@ class RegenerationApiTests(unittest.TestCase):
         with patch.object(main.naify_cache, "get_image_from_cache", return_value=plain.getvalue()):
             self.assertEqual(main.get_regeneration_status("a" * 64), {"available": False})
 
-    def test_both_modes_force_queue_with_expected_generation_settings(self) -> None:
+    async def test_both_modes_force_queue_with_expected_generation_settings(self) -> None:
         current = NaifyConfig()
         current.generation.steps = 15
         current.prompt.base_prompt = "current base"
@@ -59,7 +60,7 @@ class RegenerationApiTests(unittest.TestCase):
                 ("original", 36, "original base"),
                 ("current", 15, "current base"),
             ):
-                response = main.regenerate_cached_image("a" * 64, mode, self.request())
+                response = await main.regenerate_cached_image("a" * 64, mode, self.request())
                 self.assertTrue(response["regenerated"])
                 kwargs = fetch.call_args.kwargs
                 self.assertTrue(kwargs["force_regeneration"])
@@ -69,35 +70,37 @@ class RegenerationApiTests(unittest.TestCase):
                 self.assertEqual(kwargs["config"].prompt.base_prompt, base)
                 self.assertEqual(kwargs["config"].cache.webp_quality, 93)
 
-    def test_regeneration_requires_manager_origin_and_valid_image_id(self) -> None:
+    async def test_regeneration_requires_manager_origin_and_valid_image_id(self) -> None:
         for origin in ("https://evil.example", None):
             with self.assertRaises(HTTPException) as raised:
-                main.regenerate_cached_image("a" * 64, "original", self.request(origin=origin))
+                await main.regenerate_cached_image("a" * 64, "original", self.request(origin=origin))
             self.assertEqual(raised.exception.status_code, 403)
         with self.assertRaises(HTTPException) as raised:
-            main.regenerate_cached_image("../escape", "current", self.request())
+            await main.regenerate_cached_image("../escape", "current", self.request())
         self.assertEqual(raised.exception.status_code, 400)
 
-    def test_old_cache_is_rejected_without_spending_generation(self) -> None:
+    async def test_old_cache_is_rejected_without_spending_generation(self) -> None:
         plain = io.BytesIO()
         Image.new("RGB", (16, 16), "red").save(plain, format="WEBP")
         with patch.object(main.naify_cache, "get_image_from_cache", return_value=plain.getvalue()), \
                 patch.object(main.naify_image_fetcher, "fetch_image") as fetch:
             with self.assertRaises(HTTPException) as raised:
-                main.regenerate_cached_image("a" * 64, "original", self.request())
+                await main.regenerate_cached_image("a" * 64, "original", self.request())
         self.assertEqual(raised.exception.status_code, 409)
         fetch.assert_not_called()
 
 
-class QueueRegenerationTests(unittest.TestCase):
-    def test_forced_regeneration_queues_even_when_cached(self) -> None:
+class QueueRegenerationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_forced_regeneration_queues_even_when_cached(self) -> None:
         queue = Queue()
         worker = SimpleNamespace(is_alive=lambda: True)
-        future = SimpleNamespace(result=lambda timeout: b"new-image")
+        future: Future[bytes] = Future()
+        future.set_result(b"new-image")
         with patch.object(naify_image_fetcher, "generation_request_queue", queue), \
+                patch.object(naify_image_fetcher.worker_exiting, "is_set", return_value=False), \
                 patch.object(naify_image_fetcher, "get_image_from_cache", return_value=b"cached") as cache, \
                 patch.object(naify_image_fetcher, "Future", return_value=future):
-            result = naify_image_fetcher.fetch_image(
+            result = await naify_image_fetcher.fetch_image(
                 "a" * 64, None, NaifyConfig(), "lake", worker,
                 force_regeneration=True
             )

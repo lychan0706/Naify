@@ -17,13 +17,13 @@ class CompactURLTests(unittest.TestCase):
         with patch.object(main, "get_image", return_value=Response(b"image")) as generate:
             response = self.client.get("/?2girls;blonde_hair;black_hair")
             self.assertEqual(response.status_code, 200)
-            generate.assert_called_once_with("2girls", "blonde_hair", "black_hair", "")
+            generate.assert_awaited_once_with("2girls", "blonde_hair", "black_hair", "")
 
     def test_encoded_separator_and_empty_slot(self) -> None:
         with patch.object(main, "get_image", return_value=Response(b"image")) as generate:
             response = self.client.get("/?a%3Bb;;c")
             self.assertEqual(response.status_code, 200)
-            generate.assert_called_once_with("a;b", "", "c", "")
+            generate.assert_awaited_once_with("a;b", "", "c", "")
 
     def test_invalid_prompts(self) -> None:
         for url in ("/?;a", "/?a;b;c;d;e"):

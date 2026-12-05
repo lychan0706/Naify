@@ -296,10 +296,10 @@ class ReleaseFixTests(unittest.TestCase):
         stopped_worker = threading.Thread(target=lambda: None)
         with patch.object(naify_image_fetcher, "get_image_from_cache", return_value=None):
             with self.assertRaises(HTTPException) as raised:
-                naify_image_fetcher.fetch_image(
+                asyncio.run(naify_image_fetcher.fetch_image(
                     "id", naify_config.NaifySecrets(), naify_config.NaifyConfig(),
                     "prompt", stopped_worker
-                )
+                ))
         self.assertEqual(raised.exception.status_code, 503)
 
 

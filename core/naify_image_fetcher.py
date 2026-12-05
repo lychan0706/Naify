@@ -1,14 +1,16 @@
 """이미지 조회, 생성 요청 대기열 및 단일 Worker 관리."""
 
+import asyncio
 import threading
 import time
-from concurrent.futures import Future, TimeoutError as FutureTimeoutError
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from hashlib import sha256
-from queue import Empty, Queue
+from queue import Queue
 from typing import Callable, TypedDict
 
 from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 
 from core import naify_cache
 from core.naify_api_work import generate_image_stream
@@ -56,6 +58,11 @@ queue_state_lock = threading.Lock()
 active_generation: ActiveGeneration | None = None
 cache_revision = 0
 
+# Worker 종료 시작과 신규 요청 등록의 원자적 처리.
+worker_admission_lock = threading.Lock()
+worker_exiting = threading.Event()
+WORKER_CHECK_INTERVAL = 1.0
+
 
 def get_queue_snapshot() -> QueueSnapshot:
     """실제 대기열과 활성 생성 작업의 표시용 스냅샷 반환."""
@@ -84,7 +91,7 @@ def set_generation_progress(percent: int) -> None:
             active_generation["progress"] = percent
 
 
-def fetch_image(
+async def fetch_image(
     image_id: str,
     secrets: NaifySecrets,
     config: NaifyConfig,
@@ -115,14 +122,13 @@ def fetch_image(
     Raises:
         HTTPException: Worker 종료 또는 생성 실패에 따른 HTTP 오류.
     """
-    image_bytes = None if force_regeneration else get_image_from_cache(image_id)
+    image_bytes = None
+    if not force_regeneration:
+        image_bytes = await run_in_threadpool(get_image_from_cache, image_id)
 
     if image_bytes is not None:
-        print_log(image_id, "Cache hit")
+        await run_in_threadpool(print_log, image_id, "Cache hit")
         return image_bytes
-
-    if not worker_thread.is_alive():
-        raise HTTPException(status_code=503, detail="Image generation worker stopped")
 
     request = GenerationRequest(
         image_id=image_id,
@@ -135,19 +141,48 @@ def fetch_image(
         char3=char3,
         force_regeneration=force_regeneration
     )
-    generation_request_queue.put(request)
-    print_log(image_id, "Queued")
+    with worker_admission_lock:
+        accepted = not worker_exiting.is_set() and worker_thread.is_alive()
+        if accepted:
+            generation_request_queue.put(request)
 
-    # 정상적인 큐 대기는 유지하되 Worker 비정상 종료에 따른 무한 대기 방지.
+    if not accepted:
+        if not worker_thread.is_alive():
+            await run_in_threadpool(fail_pending_requests)
+        raise HTTPException(status_code=503, detail="Image generation worker stopped")
+
+    await run_in_threadpool(print_log, image_id, "Queued")
+    image_bytes = await wait_for_generation(request, worker_thread)
+
+    return image_bytes
+
+
+def consume_future_exception(future: asyncio.Future[bytes]) -> None:
+    """HTTP Task 취소 이후에도 미조회 Future 예외 경고 방지."""
+    if not future.cancelled():
+        future.exception()
+
+
+async def wait_for_generation(
+    request: GenerationRequest,
+    worker_thread: threading.Thread
+) -> bytes:
+    """HTTP 스레드 점유 및 Worker Future 취소 전파 없는 결과 대기."""
+    wrapped_future = asyncio.wrap_future(request.future)
+    wrapped_future.add_done_callback(consume_future_exception)
+
+    # asyncio.wait의 시간 제한 및 Task 취소 시 원본 Future 유지.
     while True:
-        try:
-            image_bytes = request.future.result(timeout=1.0)
+        completed, _ = await asyncio.wait(
+            {wrapped_future}, timeout=WORKER_CHECK_INTERVAL
+        )
+        if completed:
+            image_bytes = wrapped_future.result()
             break
-        except FutureTimeoutError:
-            if request.future.done():
-                raise
-            if not worker_thread.is_alive():
-                raise HTTPException(status_code=503, detail="Image generation worker stopped")
+
+        if not worker_thread.is_alive():
+            await run_in_threadpool(fail_pending_requests)
+            raise HTTPException(status_code=503, detail="Image generation worker stopped")
 
     return image_bytes
 
@@ -229,53 +264,123 @@ def process_generation_request(
 def generation_request_queue_processor(
     trim_current_cache: Callable[[], None] | None = None
 ) -> None:
-    """생성 요청 순차 처리 및 Future 결과 또는 예외 전달."""
-    while True:
-        request = generation_request_queue.get()
-        try:
-            if request is None:
-                return
-
+    """생성 요청 순차 처리 및 종료 시 미완료 요청 정리."""
+    try:
+        while True:
+            request = generation_request_queue.get()
             try:
-                image_bytes = process_generation_request(request, trim_current_cache)
-                request.future.set_result(image_bytes)
-            except Exception as exc:
-                print_log(request.image_id, f"Failed | {type(exc).__name__}")
-                request.future.set_exception(exc)
-        finally:
-            generation_request_queue.task_done()
+                if request is None:
+                    return
+
+                # 외부에서 취소된 Future의 처리 방지 및 실행 상태 확정.
+                if not request.future.set_running_or_notify_cancel():
+                    continue
+
+                try:
+                    image_bytes = process_generation_request(request, trim_current_cache)
+                except Exception as exc:
+                    request.future.set_exception(exc)
+                    print_log(request.image_id, f"Failed | {type(exc).__name__}")
+                except BaseException:
+                    request.future.set_exception(
+                        HTTPException(status_code=503, detail="Image generation worker stopped")
+                    )
+                    raise
+                else:
+                    request.future.set_result(image_bytes)
+            finally:
+                generation_request_queue.task_done()
+    finally:
+        # Worker 종료 직전의 신규 등록 차단 및 대기 Future 일괄 실패 처리.
+        with worker_admission_lock:
+            worker_exiting.set()
+        fail_pending_requests()
+
+
+def start_generation_worker(
+    trim_current_cache: Callable[[], None] | None = None
+) -> threading.Thread:
+    """단일 생성 Worker 시작 및 요청 등록 상태 초기화."""
+    worker_thread = threading.Thread(
+        target=generation_request_queue_processor,
+        args=(trim_current_cache,),
+        daemon=True
+    )
+    with worker_admission_lock:
+        worker_exiting.clear()
+        worker_thread.start()
+
+    return worker_thread
 
 
 def stop_generation_worker(worker_thread: threading.Thread) -> None:
-    """대기열 처리가 끝난 Worker에 종료 신호 전달 및 정리."""
+    """신규 등록 차단 및 대기열 처리를 끝낸 Worker 종료."""
+    with worker_admission_lock:
+        if worker_thread.is_alive() and not worker_exiting.is_set():
+            worker_exiting.set()
+            generation_request_queue.put(None)
+
     if worker_thread.is_alive():
-        generation_request_queue.put(None)
         worker_thread.join()
+    fail_pending_requests()
+
+
+def detach_pending_requests(preserve_stop_signal: bool) -> list[GenerationRequest | None]:
+    """호출 시점의 대기 요청만 큐에서 원자적으로 분리."""
+    queue = generation_request_queue
+
+    # Queue의 공개 API에 없는 일괄 분리를 위한 내부 잠금 사용.
+    with queue.mutex:
+        detached_requests = [
+            request for request in queue.queue
+            if request is not None or not preserve_stop_signal
+        ]
+        remaining_signals = [
+            request for request in queue.queue
+            if request is None and preserve_stop_signal
+        ]
+        queue.queue.clear()
+        queue.queue.extend(remaining_signals)
+        queue.not_full.notify_all()
+
+    return detached_requests
+
+
+def resolve_pending_requests(
+    detail: str,
+    preserve_stop_signal: bool
+) -> int:
+    """분리한 요청의 실패 결과 전달 및 큐 미완료 작업 수 정리."""
+    queue = generation_request_queue
+    detached_requests = detach_pending_requests(preserve_stop_signal)
+    resolved_count = 0
+
+    # Future 콜백 실행 중 큐 내부 잠금 미보유.
+    for request in detached_requests:
+        try:
+            if request is not None and request.future.set_running_or_notify_cancel():
+                request.future.set_exception(HTTPException(status_code=503, detail=detail))
+                resolved_count += 1
+        finally:
+            queue.task_done()
+
+    return resolved_count
+
+
+def fail_pending_requests() -> None:
+    """Worker 종료에 따른 잔여 요청 및 종료 신호 정리."""
+    failed_count = resolve_pending_requests(
+        "Image generation worker stopped", preserve_stop_signal=False
+    )
+    if failed_count:
+        print_log(content=f"Queue failed | {failed_count} requests")
 
 
 def cancel_pending_requests() -> int:
-    """Worker가 아직 가져가지 않은 생성 요청 취소 및 취소 수 반환."""
-    cancelled_count = 0
-
-    while True:
-        try:
-            request = generation_request_queue.get_nowait()
-        except Empty:
-            break
-
-        try:
-            if request is None:
-                # 종료 신호는 취소 대상에서 제외.
-                generation_request_queue.put(None)
-                break
-
-            request.future.set_exception(
-                HTTPException(status_code=503, detail="Image generation request cancelled")
-            )
-            cancelled_count += 1
-        finally:
-            generation_request_queue.task_done()
-
+    """취소 시점의 대기 요청만 일괄 취소 및 취소 수 반환."""
+    cancelled_count = resolve_pending_requests(
+        "Image generation request cancelled", preserve_stop_signal=True
+    )
     print_log(content=f"Queue cancelled | {cancelled_count} requests")
 
     return cancelled_count

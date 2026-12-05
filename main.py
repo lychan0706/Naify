@@ -15,6 +15,7 @@ from fastapi import Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from core import naify_api_work, naify_cache, naify_image_fetcher
@@ -48,13 +49,8 @@ async def lifespan(app: fastapi.FastAPI) -> AsyncIterator[None]:
     )
     print_log(content=f"API key | {app.state.api_key_status}")
 
-    worker_thread = threading.Thread(
-        target=naify_image_fetcher.generation_request_queue_processor,
-        args=(trim_current_cache,),
-        daemon=True
-    )
+    worker_thread = naify_image_fetcher.start_generation_worker(trim_current_cache)
     app.state.generation_worker = worker_thread
-    worker_thread.start()
 
     manager_timer = threading.Timer(1.0, open_manager)
     manager_timer.daemon = True
@@ -171,7 +167,7 @@ def track_active_request(
 
 # HTTP 라우트.
 @app.get("/")
-def home(request: Request) -> fastapi.Response:
+async def home(request: Request) -> fastapi.Response:
     """Manager 반환 또는 단축 URL 이미지 요청 처리."""
     query = request.scope.get("query_string", b"")
     if not query:
@@ -187,7 +183,7 @@ def home(request: Request) -> fastapi.Response:
         raise fastapi.HTTPException(status_code=422, detail="Prompt is required")
     prompts.extend([""] * (4 - len(prompts)))
     prompt, char1, char2, char3 = prompts
-    response = get_image(prompt, char1, char2, char3)
+    response = await get_image(prompt, char1, char2, char3)
 
     return response
 
@@ -426,7 +422,7 @@ def get_regeneration_status(image_id: str) -> dict[str, bool]:
 
 
 @app.post("/cache/image/{image_id}/regenerate/{mode}")
-def regenerate_cached_image(image_id: str, mode: str, request: Request) -> dict[str, bool | str]:
+async def regenerate_cached_image(image_id: str, mode: str, request: Request) -> dict[str, bool | str]:
     """
     원본 또는 현재 설정을 이용한 캐시 이미지 강제 재생성.
 
@@ -444,22 +440,22 @@ def regenerate_cached_image(image_id: str, mode: str, request: Request) -> dict[
         raise fastapi.HTTPException(status_code=400, detail="Invalid regeneration mode")
 
     with track_active_request(app, shutdown_status_code=409):
-        image_bytes = require_cached_image(image_id)
-        saved = read_regeneration_metadata(image_bytes)
+        image_bytes = await run_in_threadpool(require_cached_image, image_id)
+        saved = await run_in_threadpool(read_regeneration_metadata, image_bytes)
         if saved is None:
             raise fastapi.HTTPException(
                 status_code=409,
                 detail="This cached image has no Naify regeneration metadata"
             )
 
-        config, secrets = snapshot_settings()
+        config, secrets = await run_in_threadpool(snapshot_settings)
         if mode == "original":
             # 생성 및 프롬프트 설정만 원본으로 복원, 캐시 정책은 현재 설정 유지.
             config.generation = saved["config"].generation
             config.prompt = saved["config"].prompt
 
-        print_log(image_id, f"Regenerate | {mode}")
-        naify_image_fetcher.fetch_image(
+        await run_in_threadpool(print_log, image_id, f"Regenerate | {mode}")
+        await naify_image_fetcher.fetch_image(
             image_id=image_id,
             secrets=secrets,
             config=config,
@@ -514,7 +510,7 @@ def cancel_pending_generation_requests(request: Request) -> dict[str, int]:
 
 
 @app.get("/get_image")
-def get_image(prompt: str, char1: str = "", char2: str = "", char3: str = "") -> fastapi.Response:
+async def get_image(prompt: str, char1: str = "", char2: str = "", char3: str = "") -> fastapi.Response:
     """
     프롬프트 기반 캐시 조회 또는 생성 후 WebP 응답 반환.
 
@@ -529,8 +525,8 @@ def get_image(prompt: str, char1: str = "", char2: str = "", char3: str = "") ->
     """
     with track_active_request(app):
         image_id = naify_image_fetcher.make_image_id(prompt, char1, char2, char3)
-        config, secrets = snapshot_settings()
-        image_bytes = naify_image_fetcher.fetch_image(
+        config, secrets = await run_in_threadpool(snapshot_settings)
+        image_bytes = await naify_image_fetcher.fetch_image(
             image_id=image_id,
             secrets=secrets,
             config=config,

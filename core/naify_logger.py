@@ -24,9 +24,12 @@ def print_log(image_id: str = "SERVER", content: str = "") -> None:
         log_history.append((last_log_id, log))
         log_condition.notify_all()
 
-        # windowed EXE에서 표준 출력이 없는 경우에도 로그 이력 유지.
-        if sys.stdout is not None:
+    # 콘솔 출력 지연 및 오류에 의한 로그 이력 잠금 유지와 Worker 중단 방지.
+    if sys.stdout is not None:
+        try:
             print(log)
+        except (OSError, ValueError):
+            pass
 
 
 def wait_for_logs(last_seen_id: int) -> list[tuple[int, str]]:

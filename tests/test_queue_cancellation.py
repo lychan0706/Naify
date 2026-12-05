@@ -13,16 +13,22 @@ from core.naify_config import NaifyConfig, NaifySecrets
 import main
 
 
-class PendingGenerationCancellationTests(unittest.TestCase):
+class PendingGenerationCancellationTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.original_queue = naify_image_fetcher.generation_request_queue
+        self.original_worker_exiting = naify_image_fetcher.worker_exiting.is_set()
+        naify_image_fetcher.worker_exiting.clear()
         self.queue = Queue()
         naify_image_fetcher.generation_request_queue = self.queue
 
     def tearDown(self) -> None:
         naify_image_fetcher.generation_request_queue = self.original_queue
+        if self.original_worker_exiting:
+            naify_image_fetcher.worker_exiting.set()
+        else:
+            naify_image_fetcher.worker_exiting.clear()
 
-    def enqueue(self, image_id):
+    def enqueue(self, image_id: str) -> Future[bytes]:
         future = Future()
         request = naify_image_fetcher.GenerationRequest(
             image_id, NaifySecrets(), NaifyConfig(), "prompt", future
@@ -30,32 +36,33 @@ class PendingGenerationCancellationTests(unittest.TestCase):
         self.queue.put(request)
         return future
 
-    def test_route_does_not_duplicate_worker_log(self) -> None:
+    async def test_route_does_not_duplicate_worker_log(self) -> None:
         self.enqueue("already-waiting")
         with patch.object(main.naify_image_fetcher, "make_image_id", return_value="image-id"), \
                 patch.object(main.naify_image_fetcher, "fetch_image", return_value=b"webp"), \
                 patch.object(main.app.state, "generation_worker", object(), create=True), \
                 patch.object(main, "print_log") as logger:
-            response = main.get_image("prompt")
+            response = await main.get_image("prompt")
         self.assertEqual(response.body, b"webp")
         logger.assert_not_called()
 
-    def test_queued_log_is_compact(self) -> None:
+    async def test_queued_log_is_compact(self) -> None:
         self.enqueue("already-waiting")
         worker = SimpleNamespace(is_alive=lambda: True)
-        future = SimpleNamespace(result=lambda timeout: b"webp")
+        future: Future[bytes] = Future()
+        future.set_result(b"webp")
         with patch.object(naify_image_fetcher, "get_image_from_cache", return_value=None), \
                 patch.object(naify_image_fetcher, "Future", return_value=future), \
                 patch.object(naify_image_fetcher, "print_log") as logger:
-            data = naify_image_fetcher.fetch_image("image-id", None, None, "prompt", worker)
+            data = await naify_image_fetcher.fetch_image("image-id", None, None, "prompt", worker)
         self.assertEqual(data, b"webp")
         logger.assert_any_call("image-id", "Queued")
 
-    def test_cached_log_is_compact(self) -> None:
+    async def test_cached_log_is_compact(self) -> None:
         self.enqueue("already-waiting")
         with patch.object(naify_image_fetcher, "get_image_from_cache", return_value=b"webp"), \
                 patch.object(naify_image_fetcher, "print_log") as logger:
-            data = naify_image_fetcher.fetch_image("image-id", None, None, "prompt", None)
+            data = await naify_image_fetcher.fetch_image("image-id", None, None, "prompt", None)
         self.assertEqual(data, b"webp")
         logger.assert_any_call("image-id", "Cache hit")
 
