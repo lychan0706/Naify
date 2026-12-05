@@ -60,6 +60,7 @@ async def watch_manager(app: fastapi.FastAPI):
         if (not app.state.manager_connections
                 and disconnected_at is not None
                 and time.monotonic() - disconnected_at >= 1):
+            print_log(content=f"Manager shutdown watchdog | elapsed={time.monotonic() - disconnected_at:.3f}s")
             if begin_shutdown(app, "Manager disconnected; automatic shutdown"):
                 return
 
@@ -121,6 +122,7 @@ async def stream_logs(request: Request):
         connection = object()
         app.state.manager_connections[manager_id] = connection
         app.state.manager_disconnected_at = None
+        print_log(content=f"Manager SSE connected | id={manager_id} | active={len(app.state.manager_connections)}")
         last_seen_id = 0
         try:
             while (not app.state.shutting_down
@@ -135,6 +137,7 @@ async def stream_logs(request: Request):
                 if not new_logs:
                     yield ": heartbeat\n\n"
         finally:
+            print_log(content=f"Manager SSE ended | id={manager_id} | t={time.monotonic():.3f}")
             if app.state.manager_connections.get(manager_id) is connection:
                 del app.state.manager_connections[manager_id]
                 if not app.state.manager_connections:
@@ -148,10 +151,14 @@ async def stream_logs(request: Request):
 
 @app.post("/manager/disconnect", status_code=204)
 async def manager_disconnect(request: Request, manager_id: str):
+    print_log(content=f"Manager beacon received | id={manager_id} | origin={request.headers.get('origin')} | t={time.monotonic():.3f}")
     if request.headers.get("origin") != "http://127.0.0.1:8000":
+        print_log(content="Manager beacon rejected | invalid origin")
         raise fastapi.HTTPException(status_code=403, detail="Forbidden")
     state = request.app.state
-    if state.manager_connections.pop(manager_id, None) is not None:
+    matched = state.manager_connections.pop(manager_id, None) is not None
+    print_log(content=f"Manager beacon processed | matched={matched} | active={len(state.manager_connections)}")
+    if matched:
         if not state.manager_connections:
             state.manager_disconnected_at = time.monotonic()
     return fastapi.Response(status_code=204)
