@@ -4,6 +4,7 @@ import threading
 import re
 import asyncio
 import json
+from urllib.parse import unquote_plus
 from contextlib import asynccontextmanager
 from fastapi import Request
 from pydantic import BaseModel
@@ -58,6 +59,7 @@ app.add_middleware(
     TrustedHostMiddleware,
     allowed_hosts=[
         "127.0.0.1",
+        "127.1",
         "localhost"
     ]
 )
@@ -74,11 +76,19 @@ naify_secrets: NaifySecrets = load_secrets()
 
 # 라우트 선언
 @app.get("/")
-def home() -> FileResponse:
+def home(request: Request) -> fastapi.Response:
+    query = request.scope.get("query_string", b"")
+    if not query:
+        return FileResponse(WEB_DIR / "index.html")
 
-    response: FileResponse = FileResponse(WEB_DIR / "index.html")
-
-    return response
+    parts = query.split(b";")
+    if len(parts) > 4:
+        raise fastapi.HTTPException(status_code=422, detail="At most three character prompts are supported")
+    prompts = [unquote_plus(part.decode("utf-8", errors="replace")) for part in parts]
+    if not prompts[0].strip():
+        raise fastapi.HTTPException(status_code=422, detail="Prompt is required")
+    prompts.extend([""] * (4 - len(prompts)))
+    return get_image(*prompts)
 
 
 @app.get("/logs/stream")
@@ -492,7 +502,23 @@ if __name__ == "__main__":
 
     app.state.uvicorn_server = uvicorn_server
 
-    uvicorn_server.run()
+    # Both listeners share one ASGI lifespan, worker, queue and cache.
+    import socket
+    from contextlib import ExitStack
+
+    with ExitStack() as stack:
+        legacy_socket = uvicorn_config.bind_socket()
+        stack.callback(legacy_socket.close)
+        sockets = [legacy_socket]
+        compact_socket = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+        try:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                compact_socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            compact_socket.bind(("127.0.0.1", 80))
+            sockets.append(compact_socket)
+        except OSError as exc:
+            print_log(content=f"Port 80 unavailable; using port 8000 only: {exc}")
+        uvicorn_server.run(sockets=sockets)
 
 # test urls : 
 # http://127.0.0.1:8000/
