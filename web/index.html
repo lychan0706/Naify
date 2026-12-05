@@ -880,11 +880,14 @@
             }
         }
 
+        let managerId = null;
+
         function connectServerLogs() {
             closeServerLogs();
             const output = getInput("server-log-output");
             const status = getInput("log-connection-status");
-            const stream = new EventSource("/logs/stream");
+            managerId = crypto.randomUUID();
+            const stream = new EventSource(`/logs/stream?manager_id=${managerId}`);
             serverLogStream = stream;
             let lastRenderedId = 0;
 
@@ -944,7 +947,7 @@
                 status.classList.add("disconnected");
             };
 
-            window.addEventListener("pagehide", closeServerLogs, { once: true });
+
         }
 
         // ------------------------------------------------------------
@@ -989,6 +992,16 @@
         loadPresets().catch(error => showTemporaryStatus(getInput("preset-status"), error.message));
         loadConfig();
         loadApiKeyStatus();
+        window.addEventListener("pagehide", () => {
+            if (managerId !== null) {
+                navigator.sendBeacon(`/manager/disconnect?manager_id=${managerId}`);
+            }
+            closeServerLogs();
+            managerId = null;
+        });
+        window.addEventListener("pageshow", (event) => {
+            if (event.persisted) connectServerLogs();
+        });
         connectServerLogs();
         enableLogResize();
     </script>
