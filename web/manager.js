@@ -1,0 +1,744 @@
+// 01. 공통 도우미 및 설정 입력.
+/** ID에 해당하는 입력 또는 DOM 요소 반환. */
+function getInput(id) {
+    const element = document.getElementById(id);
+    return element;
+}
+
+// 마지막 변경 해상도 축 기록.
+let lastEditedDimension = "height";
+for (const dimension of ["width", "height"]) {
+    getInput(dimension).addEventListener("input", () => {
+        lastEditedDimension = dimension;
+    });
+}
+
+// 작업 결과 메시지의 자동 숨김 타이머.
+const statusTimers = new WeakMap();
+
+/** 지정 시간 동안 작업 결과 표시. */
+function showTemporaryStatus(element, message, delay = 4000) {
+    clearTimeout(statusTimers.get(element));
+    element.textContent = message;
+    const timer = setTimeout(() => {
+        if (element.textContent === message) element.textContent = "";
+        statusTimers.delete(element);
+    }, delay);
+    statusTimers.set(element, timer);
+}
+
+// 02. 프리셋 관리.
+let activePreset = null;
+let presetCount = 0;
+let settingsBusy = false;
+
+/** 프리셋 전환과 설정 저장의 동시 실행 방지. */
+function setSettingsBusy(busy) {
+    settingsBusy = busy;
+    for (const id of ["preset-select", "preset-create", "preset-rename", "save-button"]) {
+        getInput(id).disabled = busy;
+    }
+    getInput("preset-delete").disabled = busy || presetCount <= 1;
+}
+
+/** 활성 프리셋 및 전체 목록 조회. */
+async function loadPresets() {
+    const response = await fetch("/presets");
+    if (!response.ok) throw new Error(`프리셋 조회 실패: HTTP ${response.status}`);
+    const data = await response.json();
+    activePreset = data.active_preset;
+    const select = getInput("preset-select");
+    select.replaceChildren();
+    for (const name of data.names) {
+        select.add(new Option(name, name));
+    }
+    select.value = activePreset;
+    presetCount = data.names.length;
+    getInput("preset-delete").disabled = settingsBusy || presetCount <= 1;
+}
+
+/** 프리셋 관리 요청 및 JSON 결과 반환. */
+async function presetRequest(url, method, body = null) {
+    const response = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json", "X-Naify-Action": "manage-preset" },
+        ...(body === null ? {} : { body: JSON.stringify(body) })
+    });
+    if (!response.ok) {
+        const message = response.status === 409 ? "같은 이름이 존재하거나 마지막 프리셋은 삭제할 수 없습니다." : `HTTP ${response.status}`;
+        throw new Error(message);
+    }
+    const result = await response.json();
+    return result;
+}
+
+/** 프리셋 생성, 전환, 이름 변경 및 삭제. */
+async function managePreset(action) {
+    if (settingsBusy) return;
+    setSettingsBusy(true);
+    const status = getInput("preset-status");
+    const select = getInput("preset-select");
+    const previous = activePreset;
+    try {
+        if (action === "activate") {
+            await presetRequest(`/presets/${encodeURIComponent(select.value)}/activate`, "POST");
+        } else if (action === "create") {
+            const name = prompt("새 프리셋 이름을 입력하세요.");
+            if (name === null) return;
+            const result = await presetRequest("/presets", "POST", { name });
+            await presetRequest(`/presets/${encodeURIComponent(result.name)}/activate`, "POST");
+        } else if (action === "rename") {
+            const name = prompt("변경할 프리셋 이름을 입력하세요.", activePreset);
+            if (name === null) return;
+            await presetRequest(`/presets/${encodeURIComponent(activePreset)}`, "PUT", { name });
+        } else if (action === "delete") {
+            if (!confirm(`'${activePreset}' 프리셋을 삭제하시겠습니까?`)) return;
+            await presetRequest(`/presets/${encodeURIComponent(activePreset)}`, "DELETE");
+        }
+        await loadPresets();
+        await loadConfig();
+        showTemporaryStatus(status, `활성 프리셋: ${activePreset}`);
+    } catch (error) {
+        select.value = previous;
+        showTemporaryStatus(status, `프리셋 작업 실패: ${error.message}`);
+    } finally {
+        setSettingsBusy(false);
+    }
+}
+
+// 03. 활성 프리셋 설정.
+/** 서버 설정의 입력 요소 반영. */
+async function loadConfig() {
+    const statusElement = getInput("save-status");
+
+    try {
+
+        const response = await fetch("/config");
+        if (!response.ok) {
+            throw new Error(`설정 조회 실패: HTTP ${response.status}`);
+        }
+        const config = await response.json();
+
+        // 이미지 생성 옵션 반영.
+        getInput("model").value = config.generation.model;
+        getInput("width").value = config.generation.width;
+        getInput("height").value = config.generation.height;
+        getInput("steps").value = config.generation.steps;
+        getInput("prompt_guidance").value = config.generation.prompt_guidance;
+        getInput("sampler").value = config.generation.sampler;
+        getInput("prompt_guidance_rescale").value = config.generation.prompt_guidance_rescale;
+        getInput("noise_schedule").value = config.generation.noise_schedule;
+
+        // 프롬프트 및 캐시 옵션 반영.
+        getInput("base_prompt").value = config.prompt.base_prompt;
+        getInput("negative_prompt").value = config.prompt.negative_prompt;
+        getInput("max_cache_size").value = config.cache.max_cache_size / (1024 * 1024);
+        getInput("webp_quality").value = config.cache.webp_quality;
+    } catch (error) {
+        statusElement.textContent = "설정 정보를 불러오지 못했습니다.";
+        console.error("[Naify] 설정 조회 실패:", error);
+    }
+}
+
+/** 현재 입력값을 NaifyConfig 요청 구조로 변환. */
+function collectConfig() {
+    const config = {
+        generation: {
+            model: getInput("model").value,
+            width: Number(getInput("width").value),
+            height: Number(getInput("height").value),
+            steps: Number(getInput("steps").value),
+            prompt_guidance: Number(getInput("prompt_guidance").value),
+            sampler: getInput("sampler").value,
+            prompt_guidance_rescale: Number(getInput("prompt_guidance_rescale").value),
+            noise_schedule: getInput("noise_schedule").value
+        },
+        prompt: {
+            base_prompt: getInput("base_prompt").value,
+            negative_prompt: getInput("negative_prompt").value
+        },
+        cache: {
+            max_cache_size: (Number(getInput("max_cache_size").value) * 1024 * 1024),
+            webp_quality: Number(getInput("webp_quality").value)
+        }
+    };
+
+    return config;
+}
+
+/** 현재 설정 저장 및 서버 보정값 반영. */
+async function saveConfig() {
+    if (settingsBusy) return;
+    setSettingsBusy(true);
+    const statusElement = getInput("save-status");
+    const config = collectConfig();
+
+    try {
+        const response = await fetch("/config", {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Naify-Resolution-Priority": lastEditedDimension
+            },
+            body: JSON.stringify(config)
+        });
+
+        if (!response.ok) {
+            showTemporaryStatus(statusElement, `설정 저장 실패 (HTTP ${response.status})`);
+            return;
+        }
+
+        showTemporaryStatus(statusElement, "설정 저장 완료!");
+        await loadConfig();
+    } catch (error) {
+        showTemporaryStatus(statusElement, "서버에 연결할 수 없습니다.");
+        console.error("[Naify] 설정 저장 실패:", error);
+    } finally {
+        setSettingsBusy(false);
+    }
+}
+
+// 04. API 키 관리.
+/** API 키 등록 및 인증 상태 조회. */
+async function loadApiKeyStatus() {
+    const statusElement = getInput("api-key-status");
+
+    try {
+        const response = await fetch("/secrets/status");
+        if (!response.ok) {
+            throw new Error(`API 키 상태 조회 실패: HTTP ${response.status}`);
+        }
+        const data = await response.json();
+
+        if (!data.configured) {
+            statusElement.textContent = "API 키가 등록되지 않았습니다.";
+        } else if (data.validation === "valid") {
+            statusElement.textContent = "API 키 인증이 확인되었습니다.";
+        } else if (data.validation === "invalid") {
+            statusElement.textContent = "API 키가 유효하지 않습니다. 새 키를 등록하세요.";
+        } else {
+            statusElement.textContent = "API 키가 등록되어 있지만 인증을 확인하지 못했습니다.";
+        }
+    } catch (error) {
+        statusElement.textContent = "API 키 등록 상태를 확인하지 못했습니다.";
+        console.error("[Naify] API 키 상태 조회 실패:", error);
+    }
+}
+
+/** 신규 API 키 검증 및 변경. */
+async function saveApiKey() {
+    const button = getInput("save-api-key");
+    if (button.disabled) return;
+    const apiKeyInput = getInput("api-key");
+    const statusElement = getInput("api-key-save-status");
+    const apiKey = apiKeyInput.value.trim();
+
+    // 빈 입력에 의한 기존 키 삭제 방지.
+    if (apiKey.length === 0) {
+        showTemporaryStatus(statusElement, "API 키를 입력하세요.");
+        return;
+    }
+
+    // NaifySecrets 모델과 동일한 요청 필드.
+    const data = { nai_api_key: apiKey };
+    button.disabled = true;
+
+    try {
+        const response = await fetch("/secrets", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data)
+        });
+
+        if (!response.ok) {
+            const message = response.status === 401
+                ? "잘못된 API 키입니다. 기존 키는 유지됩니다."
+                : response.status === 503
+                    ? "NovelAI 인증 서버에 연결할 수 없습니다. 기존 키는 유지됩니다."
+                    : `API 키 변경 실패 (HTTP ${response.status})`;
+            showTemporaryStatus(statusElement, message);
+            return;
+        }
+
+        showTemporaryStatus(statusElement, "API 키가 변경되었습니다!");
+        apiKeyInput.value = ""; // 입력란의 인증 정보 노출 방지.
+        await loadApiKeyStatus();
+    } catch (error) {
+        showTemporaryStatus(statusElement, "서버에 연결할 수 없습니다.");
+        // API 키 원문의 콘솔 기록 금지.
+        console.error("[Naify] API 키 변경 실패:", error);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+// 05. 캐시 갤러리.
+let cacheGalleryVersion = 0;
+
+/** 캐시 이미지의 미리보기 및 삭제 버튼 DOM 구성. */
+function createCacheImageElement(image) {
+    const item = document.createElement("figure");
+    const thumbnail = document.createElement("div");
+    thumbnail.className = "cache-thumbnail";
+    const preview = document.createElement("img");
+    const caption = document.createElement("figcaption");
+
+    const imageUrl = `/cache/image/${encodeURIComponent(image.id)}`;
+    const openImage = document.createElement("button");
+    openImage.type = "button";
+    openImage.className = "cache-image-link";
+    openImage.title = "이미지 상세 보기";
+    openImage.setAttribute("aria-label", `캐시 이미지 ${image.id.slice(0, 8)} 상세 보기`);
+    openImage.addEventListener("click", () => showImageDialog(image));
+
+    preview.src = imageUrl;
+    preview.alt = `캐시 이미지 ${image.id.slice(0, 8)}`;
+    preview.loading = "lazy";
+    openImage.appendChild(preview);
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "cache-thumbnail-delete danger-button";
+    deleteButton.textContent = "삭제";
+    deleteButton.setAttribute("aria-label", `캐시 이미지 ${image.id.slice(0, 8)} 삭제`);
+    deleteButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        deleteCachedImage(image, deleteButton);
+    });
+    thumbnail.append(openImage, deleteButton);
+
+    const date = new Date(image.modified_at * 1000);
+    caption.textContent = `${date.toLocaleString("ko-KR")} · ${(image.size / 1024).toFixed(0)} KB`;
+
+    item.append(thumbnail, caption);
+    return item;
+}
+
+/** 조회 결과를 이용한 갤러리 전체 렌더링. */
+function renderCacheGallery(images) {
+    const gallery = getInput("cache-gallery");
+    gallery.replaceChildren();
+
+    if (images.length === 0) {
+        const empty = document.createElement("p");
+        empty.textContent = "저장된 캐시 이미지가 없습니다.";
+        gallery.appendChild(empty);
+        return;
+    }
+
+    const elements = images.map(createCacheImageElement);
+    gallery.replaceChildren(...elements);
+}
+
+/** 캐시 목록 조회 및 최신 요청의 응답만 반영. */
+async function loadCacheGallery() {
+    const version = ++cacheGalleryVersion;
+    const statusElement = getInput("cache-status");
+
+    try {
+        const response = await fetch("/cache/status", { cache: "no-store" });
+        if (!response.ok) {
+            throw new Error(`캐시 조회 실패: HTTP ${response.status}`);
+        }
+
+        const data = await response.json();
+        if (version !== cacheGalleryVersion) return;
+
+        const sizeMB = (data.cache_size / (1024 * 1024)).toFixed(2);
+        statusElement.textContent = `저장된 이미지 ${data.image_count}개 · 사용 용량 ${sizeMB} MB`;
+        renderCacheGallery(data.images);
+    } catch (error) {
+        if (version !== cacheGalleryVersion) return;
+        statusElement.textContent = "캐시 목록을 불러오지 못했습니다.";
+        console.error("[Naify] 캐시 조회 실패:", error);
+    }
+}
+
+// 06. 이미지 상세 및 재생성.
+let selectedCacheImage = null;
+let imageDialogVersion = 0;
+let selectedImageRegenerable = false;
+let regenerationBusy = false;
+
+/** 재생성 버튼의 활성 상태 변경. */
+function setRegenerationButtonsDisabled(disabled) {
+    getInput("image-regenerate-original").disabled = disabled;
+    getInput("image-regenerate-current").disabled = disabled;
+}
+
+/** 현재 선택 및 전역 재생성 상태에 따른 버튼 활성화. */
+function syncRegenerationButtons() {
+    setRegenerationButtonsDisabled(regenerationBusy || !selectedImageRegenerable);
+}
+
+/** 선택 이미지 상세 표시 및 재생성 정보 조회. */
+async function showImageDialog(image) {
+    const version = ++imageDialogVersion;
+    selectedCacheImage = image;
+    selectedImageRegenerable = false;
+    const imageId = image.id;
+    getInput("image-dialog-preview").src = `/cache/image/${encodeURIComponent(imageId)}`;
+    getInput("image-dialog-path").value = image.path;
+    getInput("image-dialog-status").textContent = "재생성 정보 확인 중...";
+    setRegenerationButtonsDisabled(true);
+    getInput("image-dialog").showModal();
+    try {
+        const response = await fetch(`/cache/image/${encodeURIComponent(imageId)}/regeneration`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (version !== imageDialogVersion || selectedCacheImage?.id !== imageId) return;
+        selectedImageRegenerable = Boolean(data.available);
+        syncRegenerationButtons();
+        getInput("image-dialog-status").textContent = data.available
+            ? "" : "이 이미지에는 Naify 재생성 정보가 없습니다.";
+    } catch (error) {
+        if (version === imageDialogVersion && selectedCacheImage?.id === imageId) {
+            getInput("image-dialog-status").textContent = "재생성 정보를 읽지 못했습니다.";
+        }
+    }
+}
+
+/** 선택 이미지 재생성 및 캐시 갱신. */
+async function regenerateSelectedImage(mode) {
+    if (!selectedCacheImage || regenerationBusy) return;
+    const imageId = selectedCacheImage.id;
+    const status = getInput("image-dialog-status");
+    regenerationBusy = true;
+    setRegenerationButtonsDisabled(true);
+    status.textContent = "재생성 요청 중...";
+    try {
+        const response = await fetch(`/cache/image/${encodeURIComponent(imageId)}/regenerate/${mode}`, {
+            method: "POST",
+            headers: { "X-Naify-Action": "regenerate-image" }
+        });
+        if (!response.ok) {
+            const payload = await response.json().catch(() => null);
+            throw new Error(payload?.detail || `HTTP ${response.status}`);
+        }
+        await loadCacheGallery();
+        if (selectedCacheImage?.id === imageId) {
+            // 동일 해시의 이미지 교체에 따른 브라우저 캐시 우회.
+            getInput("image-dialog-preview").src = `/cache/image/${encodeURIComponent(imageId)}?t=${Date.now()}`;
+            showTemporaryStatus(status, "재생성 완료!");
+        }
+    } catch (error) {
+        if (selectedCacheImage?.id === imageId) {
+            showTemporaryStatus(status, `재생성 실패: ${error.message}`, 7000);
+        }
+    } finally {
+        regenerationBusy = false;
+        syncRegenerationButtons();
+    }
+}
+
+/** 선택 캐시 삭제 및 목록 갱신. */
+async function deleteCachedImage(image, button) {
+    button.disabled = true;
+    try {
+        const response = await fetch(`/cache/image/${encodeURIComponent(image.id)}`, {
+            method: "DELETE", headers: { "X-Naify-Action": "delete-image" }
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        await loadCacheGallery();
+        showTemporaryStatus(getInput("cache-action-status"), "이미지를 삭제했습니다.");
+    } catch (error) {
+        showTemporaryStatus(getInput("cache-action-status"), `삭제 실패: ${error.message}`);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+/** 사용자 확인 후 전체 캐시 삭제. */
+async function clearAllCache() {
+    const confirmed = confirm("캐시 이미지들을 모두 삭제하시겠습니까?\n삭제된 이미지는 다음 요청 시 다시 생성됩니다.");
+    if (!confirmed) {
+        return;
+    }
+
+    const statusElement = getInput("cache-action-status");
+    const button = getInput("clear-cache");
+    button.disabled = true;
+
+    try {
+        const response = await fetch("/cache", {
+            method: "DELETE",
+            headers: { "X-Naify-Action": "clear-cache" }
+        });
+        if (!response.ok) {
+            throw new Error(`캐시 삭제 실패: HTTP ${response.status}`);
+        }
+
+        const result = await response.json();
+        showTemporaryStatus(statusElement, `캐시 이미지 ${result.deleted_count}개를 삭제했습니다.`);
+        await loadCacheGallery();
+    } catch (error) {
+        showTemporaryStatus(statusElement, "캐시 삭제에 실패했습니다.");
+        console.error("[Naify] 캐시 삭제 실패:", error);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+// 07. 생성 요청 및 로그 영역 조작.
+/** 현재 생성 작업을 제외한 대기 요청 취소. */
+async function cancelPendingGenerationRequests() {
+    const confirmed = confirm(
+        "대기 중인 이미지 생성 요청을 모두 취소하시겠습니까?\n현재 생성 중인 이미지는 계속 처리됩니다."
+    );
+    if (!confirmed) return;
+
+    const button = getInput("cancel-pending-button");
+    const statusElement = getInput("cancel-pending-status");
+    button.disabled = true;
+
+    try {
+        const response = await fetch("/queue/cancel_pending", {
+            method: "POST",
+            headers: { "X-Naify-Action": "cancel-pending" }
+        });
+
+        if (!response.ok) {
+            throw new Error(`대기 요청 취소 실패: HTTP ${response.status}`);
+        }
+
+        const result = await response.json();
+        showTemporaryStatus(statusElement, `대기 요청 ${result.cancelled_count}건을 취소했습니다.`);
+    } catch (error) {
+        showTemporaryStatus(statusElement, "대기 요청 취소에 실패했습니다.");
+        console.error("[Naify] 대기 요청 취소 실패:", error);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+// 로그 영역 높이 조절 손잡이.
+/** 포인터 이벤트 기반 로그 영역 높이 조절. */
+function enableLogResize() {
+    const output = getInput("server-log-output");
+    const handle = getInput("server-log-resize");
+    const container = output.parentElement;
+
+    handle.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+
+        const startY = event.clientY;
+        const startHeight = container.offsetHeight;
+        handle.setPointerCapture(event.pointerId);
+
+        function onMove(moveEvent) {
+            container.style.height = Math.max(160, startHeight + moveEvent.clientY - startY) + "px";
+        }
+
+        function onEnd() {
+            handle.removeEventListener("pointermove", onMove);
+            handle.removeEventListener("pointerup", onEnd);
+            handle.removeEventListener("pointercancel", onEnd);
+        }
+
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onEnd);
+        handle.addEventListener("pointercancel", onEnd);
+    });
+}
+
+// 08. 실제 대기열 상태 시각화.
+let queueState = { active: null, waiting: [], count: 0, cache_revision: 0 };
+const QUEUE_DISPLAY_LIMIT = 6;
+
+/** 서버의 생성 시작 시각을 기준으로 경과 시간 표시. */
+function updateGenerationTimer() {
+    if (!queueState.active) return;
+    const label = getInput("generation-queue-elapsed");
+    if (!label) return;
+    const elapsed = Math.max(0, Date.now() / 1000 - queueState.active.started_at);
+    label.textContent = elapsed.toFixed(2) + "sec";
+}
+
+/** 현재 생성 작업과 실제 대기 요청의 슬롯 렌더링. */
+function renderGenerationQueue() {
+    const slots = getInput("generation-queue-slots");
+    const summary = getInput("generation-queue-summary");
+    const active = queueState.active;
+    const count = Math.max(0, queueState.count);
+    summary.textContent = "생성 중 " + (active ? 1 : 0) + " · 대기 " + count;
+
+    const elements = [];
+    if (active) {
+        const running = document.createElement("div");
+        running.className = "generation-queue-slot running";
+        running.title = "생성 중: " + active.id;
+        running.setAttribute("role", "progressbar");
+        running.setAttribute("aria-valuemin", "0");
+        running.setAttribute("aria-valuemax", "100");
+        running.setAttribute("aria-valuenow", String(active.progress));
+        running.setAttribute("aria-label", "이미지 " + active.id.slice(0, 6) + " 생성 진행률");
+        const fill = document.createElement("div");
+        fill.className = "generation-queue-fill";
+        fill.style.width = active.progress + "%";
+        const elapsed = document.createElement("span");
+        elapsed.id = "generation-queue-elapsed";
+        elapsed.className = "generation-queue-elapsed";
+        running.append(fill, elapsed);
+        elements.push(running);
+    }
+
+    const remainingSlots = Math.max(0, QUEUE_DISPLAY_LIMIT - elements.length);
+    const visibleWaiting = Math.max(0, Math.min(count, count > remainingSlots ? remainingSlots - 1 : remainingSlots));
+    for (let i = 0; i < visibleWaiting; i++) {
+        const waiting = document.createElement("div");
+        waiting.className = "generation-queue-slot waiting";
+        const id = queueState.waiting[i] || "···";
+        waiting.textContent = id.slice(0, 6);
+        waiting.title = id === "···" ? "로그 기록 이전에 등록된 요청" : "대기 중: " + id;
+        elements.push(waiting);
+    }
+    if (count > visibleWaiting) {
+        const more = document.createElement("div");
+        more.className = "generation-queue-slot waiting overflow";
+        more.textContent = "+" + (count - visibleWaiting);
+        elements.push(more);
+    }
+    if (!elements.length) {
+        const empty = document.createElement("div");
+        empty.className = "generation-queue-empty";
+        empty.textContent = "대기 중인 이미지가 없습니다.";
+        elements.push(empty);
+    }
+    slots.replaceChildren(...elements);
+    updateGenerationTimer();
+}
+
+setInterval(updateGenerationTimer, 100);
+
+// 09. SSE 연결 및 로그 전송.
+let serverLogStream = null;
+let lastRenderedId = 0;
+let lastCacheRevision = null;
+
+/** 현재 SSE 연결 종료. */
+function closeServerLogs() {
+    if (serverLogStream !== null) {
+        serverLogStream.close();
+        serverLogStream = null;
+    }
+}
+
+/** 서버 로그 문자열 표시 및 재연결 중복 제거. */
+function renderServerLog(event) {
+    const id = Number(event.lastEventId);
+    if (Number.isSafeInteger(id) && id > 0 && id <= lastRenderedId) return;
+
+    let message;
+    try {
+        message = JSON.parse(event.data);
+    } catch (error) {
+        console.error("[Naify] 잘못된 로그 데이터:", error);
+        return;
+    }
+
+    const output = getInput("server-log-output");
+    const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 48;
+    const line = document.createElement("div");
+    line.textContent = String(message);
+    output.appendChild(line);
+
+    while (output.childElementCount > 300) {
+        output.firstElementChild.remove();
+    }
+
+    if (Number.isSafeInteger(id) && id > 0) lastRenderedId = id;
+    if (atBottom) output.scrollTop = output.scrollHeight;
+}
+
+/** 구조화된 대기열 스냅샷 반영 및 캐시 변경 감지. */
+function receiveQueueSnapshot(event) {
+    let snapshot;
+    try {
+        snapshot = JSON.parse(event.data);
+    } catch (error) {
+        console.error("[Naify] 잘못된 대기열 데이터:", error);
+        return;
+    }
+
+    queueState = snapshot;
+    renderGenerationQueue();
+
+    if (lastCacheRevision !== null && snapshot.cache_revision !== lastCacheRevision) {
+        loadCacheGallery();
+    }
+    lastCacheRevision = snapshot.cache_revision;
+}
+
+/** 실시간 로그 및 대기열 상태 SSE 연결. */
+function connectServerLogs() {
+    closeServerLogs();
+    const status = getInput("log-connection-status");
+    const stream = new EventSource("/logs/stream");
+    serverLogStream = stream;
+
+    stream.onopen = () => {
+        status.textContent = "● 연결됨";
+        status.classList.remove("disconnected");
+    };
+    stream.onmessage = renderServerLog;
+    stream.addEventListener("queue", receiveQueueSnapshot);
+    stream.onerror = () => {
+        status.textContent = "● 연결 끊김 · 재연결 중...";
+        status.classList.add("disconnected");
+    };
+}
+
+// 10. 화면 초기화 및 이벤트 연결.
+window.addEventListener("pagehide", closeServerLogs);
+window.addEventListener("pageshow", (event) => {
+    if (event.persisted) connectServerLogs();
+});
+
+getInput("save-button").addEventListener("click", saveConfig);
+getInput("preset-select").addEventListener("change", () => managePreset("activate"));
+getInput("preset-create").addEventListener("click", () => managePreset("create"));
+getInput("preset-rename").addEventListener("click", () => managePreset("rename"));
+getInput("preset-delete").addEventListener("click", () => managePreset("delete"));
+getInput("image-dialog-close").addEventListener("click", () => getInput("image-dialog").close());
+getInput("image-dialog").addEventListener("close", () => {
+    imageDialogVersion += 1;
+    selectedCacheImage = null;
+    selectedImageRegenerable = false;
+});
+getInput("image-regenerate-original").addEventListener("click", () => regenerateSelectedImage("original"));
+getInput("image-regenerate-current").addEventListener("click", () => regenerateSelectedImage("current"));
+getInput("image-dialog").addEventListener("click", (event) => {
+    const dialog = event.currentTarget;
+    const bounds = dialog.getBoundingClientRect();
+    if (event.target === dialog && (
+        event.clientX < bounds.left || event.clientX > bounds.right ||
+        event.clientY < bounds.top || event.clientY > bounds.bottom
+    )) {
+        dialog.close();
+    }
+});
+getInput("image-dialog-copy").addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText(getInput("image-dialog-path").value);
+        showTemporaryStatus(getInput("image-dialog-status"), "경로를 복사했습니다.");
+    } catch (error) {
+        showTemporaryStatus(getInput("image-dialog-status"), "경로 복사에 실패했습니다.");
+    }
+});
+getInput("save-api-key").addEventListener("click", saveApiKey);
+getInput("refresh-cache").addEventListener("click", loadCacheGallery);
+getInput("clear-cache").addEventListener("click", clearAllCache);
+getInput("cancel-pending-button").addEventListener("click", cancelPendingGenerationRequests);
+getInput("cache-gallery-panel").addEventListener("toggle", (event) => {
+    if (event.target.open) {
+        loadCacheGallery();
+    }
+});
+setSettingsBusy(true);
+Promise.all([loadPresets(), loadConfig()])
+    .catch(error => showTemporaryStatus(getInput("preset-status"), error.message))
+    .finally(() => setSettingsBusy(false));
+loadApiKeyStatus();
+connectServerLogs();
+enableLogResize();

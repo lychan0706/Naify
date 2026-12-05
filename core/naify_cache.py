@@ -1,48 +1,63 @@
+"""WebP 캐시의 조회, 원자적 저장, 삭제 및 용량 제한."""
+
 from threading import RLock
-import os
-import tempfile
-from core.naify_utility import print_log
+from typing import TypedDict
+
 from core.naify_config import CacheConfig
+from core.naify_file_io import write_bytes_atomically
+from core.naify_logger import print_log
 from core.naify_paths import CACHE_DIR
 
 
-# 생성 Worker와 웹 관리자에서 동시에 캐시 파일을 건드리지 않도록 보호.
+class CacheImageInfo(TypedDict):
+    """캐시 갤러리에서 사용하는 이미지 정보."""
+
+    id: str
+    path: str
+    size: int
+    modified_at: float
+
+
+class CacheStatus(TypedDict):
+    """전체 캐시 용량 및 이미지 목록."""
+
+    image_count: int
+    cache_size: int
+    images: list[CacheImageInfo]
+
+
+# Worker 및 Manager의 동시 캐시 접근 보호.
 cache_lock = RLock()
 
 
 def get_image_from_cache(image_id: str) -> bytes | None:
+    """이미지 ID에 해당하는 WebP 데이터 조회."""
     with cache_lock:
         image_path = CACHE_DIR / f"{image_id}.webp"
-        if not image_path.is_file():
-            return None
-        return image_path.read_bytes()
+        image_bytes = image_path.read_bytes() if image_path.is_file() else None
+
+    return image_bytes
 
 
 def save_image_to_cache(image_id: str, image_bytes: bytes) -> None:
+    """기존 캐시를 보존하는 원자적 이미지 저장."""
     with cache_lock:
         image_path = CACHE_DIR / f"{image_id}.webp"
-        temporary_path = None
-        try:
-            with tempfile.NamedTemporaryFile(dir=CACHE_DIR, suffix=".tmp", delete=False) as temp:
-                temporary_path = temp.name
-                temp.write(image_bytes)
-                temp.flush()
-                os.fsync(temp.fileno())
-            os.replace(temporary_path, image_path)
-        finally:
-            if temporary_path and os.path.exists(temporary_path):
-                os.unlink(temporary_path)
+        write_bytes_atomically(image_path, image_bytes)
 
 
 def get_cache_size() -> int:
+    """캐시 파일의 총 바이트 수 반환."""
     with cache_lock:
         cache_size = sum(image.stat().st_size for image in CACHE_DIR.glob("*.webp"))
-        return cache_size
+
+    return cache_size
 
 
-def get_cache_status() -> dict:
+def get_cache_status() -> CacheStatus:
+    """수정 시각 기준 최신순 캐시 목록 및 용량 반환."""
     with cache_lock:
-        images = []
+        images: list[CacheImageInfo] = []
         for image in CACHE_DIR.glob("*.webp"):
             image_stat = image.stat()
             images.append({
@@ -53,49 +68,54 @@ def get_cache_status() -> dict:
             })
 
         images.sort(key=lambda image: image["modified_at"], reverse=True)
-
-        cache_status = {
+        cache_status: CacheStatus = {
             "image_count": len(images),
             "cache_size": sum(image["size"] for image in images),
             "images": images
         }
 
-        return cache_status
+    return cache_status
 
 
 def delete_image_from_cache(image_id: str) -> bool:
+    """지정된 캐시 이미지 삭제 및 삭제 성공 여부 반환."""
     with cache_lock:
         image_path = CACHE_DIR / f"{image_id}.webp"
-        if not image_path.is_file():
-            return False
-        image_path.unlink()
-        print_log(content=f"Deleted cache image: {image_id}")
-        return True
+        deleted = image_path.is_file()
+
+        if deleted:
+            image_path.unlink()
+            print_log(image_id, "Cache deleted")
+
+    return deleted
 
 
 def clear_cache() -> int:
+    """전체 캐시 삭제 및 삭제된 이미지 수 반환."""
     with cache_lock:
         deleted_count = 0
         for image in CACHE_DIR.glob("*.webp"):
             image.unlink()
             deleted_count += 1
 
-        print_log(content=f"Cleared cache: {deleted_count} images")
-        return deleted_count
+        print_log(content=f"Cache cleared | {deleted_count} images")
+
+    return deleted_count
 
 
 def trim_cache(cache_config: CacheConfig) -> None:
+    """용량 제한 초과 시 마지막 수정 시각이 오래된 이미지부터 삭제."""
     with cache_lock:
-        cache_images = sorted(
-            CACHE_DIR.glob("*.webp"),
-            key=lambda image: image.stat().st_mtime,
-            reverse=True
-        )
-        cache_size = sum(image.stat().st_size for image in cache_images)
+        cache_images = [(image, image.stat()) for image in CACHE_DIR.glob("*.webp")]
+        cache_images.sort(key=lambda entry: entry[1].st_mtime, reverse=True)
+        cache_size = sum(stat.st_size for _, stat in cache_images)
+        deleted_count = 0
 
         while cache_size > cache_config.max_cache_size and cache_images:
-            oldest_image = cache_images.pop()
-            cache_size -= oldest_image.stat().st_size
-            oldest_image.unlink()
+            image, stat = cache_images.pop()
+            image.unlink()
+            cache_size -= stat.st_size
+            deleted_count += 1
 
-            print_log(content=f"Deleted cache: {oldest_image.name}")
+        if deleted_count:
+            print_log(content=f"Cache trimmed | {deleted_count} images")

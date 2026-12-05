@@ -1,75 +1,86 @@
-# import
-import fastapi
-import threading
-import re
+"""Naify의 FastAPI 앱, HTTP 라우팅 및 실행 진입점."""
+
 import asyncio
 import json
+import re
+import threading
 import time
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from typing import Any
 from urllib.parse import unquote_plus
-from contextlib import asynccontextmanager
+
+import fastapi
 from fastapi import Request
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
-from fastapi.responses import StreamingResponse
-from fastapi import Request
 
-from core import naify_image_fetcher, naify_cache, naify_api_work
+from core import naify_api_work, naify_cache, naify_image_fetcher
+from core.naify_config import (
+    NaifyConfig, NaifyConfigStore, NaifySecrets,
+    load_config_store, load_secrets, save_config_store, save_secrets
+)
+from core.naify_logger import print_log, wait_for_logs
+from core.naify_paths import WEB_DIR, ensure_data_dirs
 from core.naify_regeneration import read_regeneration_metadata
-from core.naify_config import NaifySecrets, NaifyConfig, PresetConfig, load_config_store, save_config_store, save_secrets, load_secrets
-from core.naify_utility import open_manager, shutdown_server, print_log
-from core.naify_paths import ensure_data_dirs, WEB_DIR
-from core.naify_utility import wait_for_logs
+from core.naify_server import MANAGER_ORIGIN, begin_shutdown, open_manager, run_server, watch_manager
 
 
 @asynccontextmanager
-async def lifespan(app: fastapi.FastAPI):
+async def lifespan(app: fastapi.FastAPI) -> AsyncIterator[None]:
+    """사용자 설정 초기화, Worker 시작 및 Manager 수명주기 관리."""
+    global naify_preset_store, naify_config, naify_secrets
+
+    ensure_data_dirs()
+    with config_lock:
+        naify_preset_store = load_config_store()
+        naify_config = naify_preset_store.active_config()
+        naify_secrets = load_secrets()
+
+    app.state.shutting_down = False
+    app.state.active_requests = 0
+    app.state.manager_connections = 0
+    app.state.manager_disconnected_at = None
     app.state.api_key_status = await asyncio.to_thread(
         naify_api_work.validate_api_key, naify_secrets.nai_api_key
     )
-    print_log(content=f"NovelAI API key status: {app.state.api_key_status}")
+    print_log(content=f"API key | {app.state.api_key_status}")
 
     worker_thread = threading.Thread(
         target=naify_image_fetcher.generation_request_queue_processor,
+        args=(trim_current_cache,),
         daemon=True
     )
-
     app.state.generation_worker = worker_thread
     worker_thread.start()
 
-    threading.Timer(1.0, open_manager).start()
-
-    app.state.manager_connections = 0
-    app.state.manager_disconnected_at = None
+    manager_timer = threading.Timer(1.0, open_manager)
+    manager_timer.daemon = True
+    manager_timer.start()
     watchdog = asyncio.create_task(watch_manager(app))
+
     try:
         yield
     finally:
+        manager_timer.cancel()
         watchdog.cancel()
         try:
             await watchdog
         except asyncio.CancelledError:
             pass
+        await asyncio.to_thread(naify_image_fetcher.stop_generation_worker, worker_thread)
 
 
-async def watch_manager(app: fastapi.FastAPI):
-    while not app.state.shutting_down:
-        await asyncio.sleep(0.5)
-        disconnected_at = app.state.manager_disconnected_at
-        if (app.state.manager_connections == 0
-                and disconnected_at is not None
-                and time.monotonic() - disconnected_at >= 1):
-            if begin_shutdown(app, "Manager disconnected; automatic shutdown"):
-                return
-
-
-# FastAPI 앱 생성 및 설정
+# FastAPI 앱 및 기본 상태.
 app = fastapi.FastAPI(debug=False, lifespan=lifespan)
 
 app.state.shutting_down = False
 app.state.active_requests = 0
 app.state.request_condition = threading.Condition()
+app.state.manager_connections = 0
+app.state.manager_disconnected_at = None
 
 app.mount(
     "/static",
@@ -87,22 +98,87 @@ app.add_middleware(
 )
 
 
-# 경로 초기화 및 Config 가져오기
-ensure_data_dirs()
-
+# 파일 접근은 lifespan에서 수행하고 import 시 메모리 기본값만 구성.
 config_lock = threading.RLock()
-naify_preset_store = load_config_store()
+naify_preset_store = NaifyConfigStore()
 naify_config: NaifyConfig = naify_preset_store.active_config()
-naify_secrets: NaifySecrets = load_secrets()
+naify_secrets: NaifySecrets = NaifySecrets()
 
 
-# 라우트 선언
+def trim_current_cache() -> None:
+    """설정 갱신과 동일한 잠금 내 최신 용량 정책 적용."""
+    with config_lock:
+        naify_cache.trim_cache(naify_config.cache)
+
+
+def snapshot_settings() -> tuple[NaifyConfig, NaifySecrets]:
+    """이미지 요청에 사용할 설정 및 인증 정보의 일관된 스냅샷 반환."""
+    with config_lock:
+        settings = (
+            naify_config.model_copy(deep=True),
+            naify_secrets.model_copy(deep=True)
+        )
+
+    return settings
+
+
+def verify_manager_request(request: Request, action: str | None = None) -> None:
+    """Manager Origin 및 필요한 작업 헤더 검증."""
+    if request.headers.get("origin") != MANAGER_ORIGIN:
+        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
+
+    if action is not None and request.headers.get("x-naify-action") != action:
+        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
+
+
+def validate_image_id(image_id: str) -> None:
+    """임의 파일 경로 접근 방지를 위한 SHA-256 이미지 ID 검증."""
+    if re.fullmatch(r"[0-9a-f]{64}", image_id) is None:
+        raise fastapi.HTTPException(status_code=400, detail="Invalid image ID")
+
+
+def require_cached_image(image_id: str) -> bytes:
+    """이미지 ID 검증 및 존재하는 캐시 이미지 반환."""
+    validate_image_id(image_id)
+    image_bytes = naify_cache.get_image_from_cache(image_id)
+    if image_bytes is None:
+        raise fastapi.HTTPException(status_code=404, detail="Cached image not found")
+
+    return image_bytes
+
+
+@contextmanager
+def track_active_request(
+    app: fastapi.FastAPI,
+    shutdown_status_code: int = 503
+) -> Iterator[None]:
+    """안전 종료를 위한 이미지 요청 등록 및 완료 시 등록 해제."""
+    with app.state.request_condition:
+        if app.state.shutting_down:
+            raise fastapi.HTTPException(
+                status_code=shutdown_status_code,
+                detail="Server is shutting down"
+            )
+        app.state.active_requests += 1
+
+    try:
+        yield
+    finally:
+        with app.state.request_condition:
+            app.state.active_requests -= 1
+            app.state.request_condition.notify_all()
+
+
+# HTTP 라우트.
 @app.get("/")
 def home(request: Request) -> fastapi.Response:
+    """Manager 반환 또는 단축 URL 이미지 요청 처리."""
     query = request.scope.get("query_string", b"")
     if not query:
-        return FileResponse(WEB_DIR / "index.html")
+        response = FileResponse(WEB_DIR / "index.html")
+        return response
 
+    # 인코딩된 세미콜론을 보존하기 위한 디코딩 이전 슬롯 분리.
     parts = query.split(b";")
     if len(parts) > 4:
         raise fastapi.HTTPException(status_code=422, detail="At most three character prompts are supported")
@@ -110,24 +186,38 @@ def home(request: Request) -> fastapi.Response:
     if not prompts[0].strip():
         raise fastapi.HTTPException(status_code=422, detail="Prompt is required")
     prompts.extend([""] * (4 - len(prompts)))
-    return get_image(*prompts)
+    prompt, char1, char2, char3 = prompts
+    response = get_image(prompt, char1, char2, char3)
+
+    return response
 
 
 @app.get("/logs/stream")
-async def stream_logs(request: Request):
-    async def generate_events():
+async def stream_logs(request: Request) -> StreamingResponse:
+    """실시간 로그 및 구조화된 대기열 상태 SSE 전송."""
+    async def generate_events() -> AsyncIterator[str]:
+        """Manager 연결 추적, 로그 전송 및 상태 스냅샷 생성."""
         app = request.app
         app.state.manager_connections += 1
         app.state.manager_disconnected_at = None
         last_seen_id = 0
+        previous_snapshot = None
         try:
             while not app.state.shutting_down and not await request.is_disconnected():
                 new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id)
                 if app.state.shutting_down:
                     break
+
                 for log_id, log in new_logs:
                     last_seen_id = log_id
                     yield f"id: {log_id}\ndata: {json.dumps(log, ensure_ascii=False)}\n\n"
+
+                # 로그 문자열과 대기열 표시의 의존성 제거.
+                snapshot = naify_image_fetcher.get_queue_snapshot()
+                if snapshot != previous_snapshot:
+                    previous_snapshot = snapshot
+                    yield f"event: queue\ndata: {json.dumps(snapshot)}\n\n"
+
                 if not new_logs:
                     yield ": heartbeat\n\n"
         finally:
@@ -137,13 +227,16 @@ async def stream_logs(request: Request):
 
     log_stream = StreamingResponse(
         generate_events(),
-        media_type="text/event-stream"
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"}
     )
+
     return log_stream
+
 
 @app.get("/config")
 def get_config() -> NaifyConfig:
-
+    """현재 활성 설정의 복사본 반환."""
     with config_lock:
         config = naify_config.model_copy(deep=True)
 
@@ -152,47 +245,47 @@ def get_config() -> NaifyConfig:
 
 @app.put("/config")
 def update_config(config: NaifyConfig, request: Request) -> None:
-    global naify_config, naify_preset_store
-
+    """해상도 보정 및 활성 프리셋의 설정 저장."""
     preferred = request.headers.get("x-naify-resolution-priority", "height")
-    config.generation.fit_resolution(preferred)
+    config.generation.fit_resolution("width" if preferred == "width" else "height")
     with config_lock:
         updated_store = naify_preset_store.model_copy(deep=True)
         updated_store.update_active(config)
-        save_config_store(updated_store)
-        naify_preset_store = updated_store
-        naify_config = config
-    naify_cache.trim_cache(config.cache)
+        commit_presets(updated_store)
+        naify_cache.trim_cache(naify_config.cache)
 
-    print_log(content="config updated")
-
-    return
+    print_log(content="Config saved")
 
 
 @app.get("/presets")
-def list_presets() -> dict:
+def list_presets() -> dict[str, str | list[str]]:
+    """활성 프리셋 이름 및 전체 프리셋 목록 반환."""
     with config_lock:
-        return {"active_preset": naify_preset_store.active_preset,
-                "names": list(naify_preset_store.presets)}
+        presets = {
+            "active_preset": naify_preset_store.active_preset,
+            "names": list(naify_preset_store.presets)
+        }
+
+    return presets
 
 
 class PresetName(BaseModel):
+    """프리셋 생성 및 이름 변경 요청 본문."""
+
     name: str
 
 
 def check_preset_name(name: str) -> str:
-    name = name.strip()
-    if not name or len(name) > 60 or any(c in name for c in "\r\n\t"):
+    """프리셋 이름의 공백 정리 및 길이 검증."""
+    normalized_name = name.strip()
+    if not normalized_name or len(normalized_name) > 60 or any(c in normalized_name for c in "\r\n\t"):
         raise fastapi.HTTPException(status_code=400, detail="Invalid preset name")
-    return name
+
+    return normalized_name
 
 
-def verify_preset_action(request: Request) -> None:
-    if request.headers.get("origin") != "http://127.0.0.1:8000" or request.headers.get("x-naify-action") != "manage-preset":
-        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
-
-
-def commit_presets(store) -> None:
+def commit_presets(store: NaifyConfigStore) -> None:
+    """config_lock 보유 상태에서 설정 파일 저장 및 활성 상태 교체."""
     global naify_preset_store, naify_config
     save_config_store(store)
     naify_preset_store = store
@@ -200,21 +293,25 @@ def commit_presets(store) -> None:
 
 
 @app.post("/presets", status_code=201)
-def create_preset(data: PresetName, request: Request) -> dict:
-    verify_preset_action(request)
+def create_preset(data: PresetName, request: Request) -> dict[str, str]:
+    """활성 프리셋의 독립 복사본 생성."""
+    verify_manager_request(request, "manage-preset")
     name = check_preset_name(data.name)
     with config_lock:
         if name in naify_preset_store.presets:
             raise fastapi.HTTPException(status_code=409, detail="Preset already exists")
         store = naify_preset_store.model_copy(deep=True)
-        store.presets[name] = PresetConfig.model_validate(store.presets[store.active_preset].model_dump())
+        store.presets[name] = store.presets[store.active_preset].model_copy(deep=True)
         commit_presets(store)
-    return {"name": name}
+    response = {"name": name}
+
+    return response
 
 
 @app.put("/presets/{name}")
-def rename_preset(name: str, data: PresetName, request: Request) -> dict:
-    verify_preset_action(request)
+def rename_preset(name: str, data: PresetName, request: Request) -> dict[str, str]:
+    """프리셋 순서와 활성 상태를 보존하는 이름 변경."""
+    verify_manager_request(request, "manage-preset")
     new_name = check_preset_name(data.name)
     with config_lock:
         if name not in naify_preset_store.presets:
@@ -226,12 +323,15 @@ def rename_preset(name: str, data: PresetName, request: Request) -> dict:
         if store.active_preset == name:
             store.active_preset = new_name
         commit_presets(store)
-    return {"name": new_name}
+    response = {"name": new_name}
+
+    return response
 
 
 @app.delete("/presets/{name}")
-def delete_preset(name: str, request: Request) -> dict:
-    verify_preset_action(request)
+def delete_preset(name: str, request: Request) -> dict[str, str]:
+    """마지막 프리셋을 보존하는 프리셋 삭제."""
+    verify_manager_request(request, "manage-preset")
     with config_lock:
         if name not in naify_preset_store.presets:
             raise fastapi.HTTPException(status_code=404, detail="Preset not found")
@@ -242,113 +342,109 @@ def delete_preset(name: str, request: Request) -> dict:
         if store.active_preset == name:
             store.active_preset = next(iter(store.presets))
         commit_presets(store)
-    return {"active_preset": store.active_preset}
+    response = {"active_preset": store.active_preset}
+
+    return response
 
 
 @app.post("/presets/{name}/activate")
-def activate_preset(name: str, request: Request) -> dict:
-    verify_preset_action(request)
+def activate_preset(name: str, request: Request) -> dict[str, str]:
+    """지정된 프리셋 활성화."""
+    verify_manager_request(request, "manage-preset")
     with config_lock:
         if name not in naify_preset_store.presets:
             raise fastapi.HTTPException(status_code=404, detail="Preset not found")
         store = naify_preset_store.model_copy(deep=True)
         store.active_preset = name
         commit_presets(store)
-    return {"active_preset": name}
+    response = {"active_preset": name}
+
+    return response
 
 
 @app.get("/secrets/status")
-def get_secrets_status() -> dict:
-    
-    is_configured = bool(naify_secrets.nai_api_key)
-    
-    secrets_status = {
-        "configured": is_configured,
-        "validation": getattr(app.state, "api_key_status", "unchecked")
-    }
+def get_secrets_status() -> dict[str, bool | str]:
+    """API 키 원문을 제외한 등록 및 인증 상태 반환."""
+    with config_lock:
+        secrets_status = {
+            "configured": bool(naify_secrets.nai_api_key),
+            "validation": getattr(app.state, "api_key_status", "unchecked")
+        }
 
     return secrets_status
 
 
 @app.put("/secrets")
 def update_secrets(secrets: NaifySecrets, request: Request) -> None:
-
-    origin : str | None = request.headers.get("origin")
-
-    if origin != "http://127.0.0.1:8000":
-        raise fastapi.HTTPException(
-            status_code=403,
-            detail="Forbidden"
-        )
-
+    """신규 API 키 검증 성공 시 인증 정보 교체."""
     global naify_secrets
 
+    verify_manager_request(request)
     validation = naify_api_work.validate_api_key(secrets.nai_api_key)
     if validation == "invalid":
         raise fastapi.HTTPException(status_code=401, detail="Invalid NovelAI API key")
     if validation != "valid":
         raise fastapi.HTTPException(status_code=503, detail="Could not verify NovelAI API key")
 
-    save_secrets(secrets)
-    naify_secrets = secrets
-    app.state.api_key_status = "valid"
+    with config_lock:
+        save_secrets(secrets)
+        naify_secrets = secrets
+        app.state.api_key_status = "valid"
 
-    print_log(content="secrets updated")
-
-    return
+    print_log(content="API key saved")
 
 
-# 캐시 갤러리에서 사용하는 읽기 전용 엔드포인트.
+# 캐시 갤러리 조회 및 관리.
 @app.get("/cache/status")
-def get_cache_status() -> dict:
-    return naify_cache.get_cache_status()
+def get_cache_status() -> dict[str, Any]:
+    """현재 캐시 목록 및 사용 용량 반환."""
+    cache_status = naify_cache.get_cache_status()
+
+    return cache_status
 
 
 @app.get("/cache/image/{image_id}")
 def get_cached_image(image_id: str) -> fastapi.Response:
-    # 이미지 ID는 SHA-256 해시로만 구성되며, 임의의 파일 경로를 허용하지 않는다.
-    if re.fullmatch(r"[0-9a-f]{64}", image_id) is None:
-        raise fastapi.HTTPException(status_code=400, detail="Invalid image ID")
-
-    image_bytes = naify_cache.get_image_from_cache(image_id)
-    if image_bytes is None:
-        raise fastapi.HTTPException(status_code=404, detail="Cached image not found")
-
-    return fastapi.Response(
+    """캐시 갤러리용 WebP 이미지 응답 반환."""
+    image_bytes = require_cached_image(image_id)
+    response = fastapi.Response(
         content=image_bytes,
         media_type="image/webp",
         headers={"Cache-Control": "no-store"}
     )
 
+    return response
+
 
 @app.get("/cache/image/{image_id}/regeneration")
-def get_regeneration_status(image_id: str) -> dict:
-    if re.fullmatch(r"[0-9a-f]{64}", image_id) is None:
-        raise fastapi.HTTPException(status_code=400, detail="Invalid image ID")
-    data = naify_cache.get_image_from_cache(image_id)
-    if data is None:
-        raise fastapi.HTTPException(status_code=404, detail="Cached image not found")
-    return {"available": read_regeneration_metadata(data) is not None}
+def get_regeneration_status(image_id: str) -> dict[str, bool]:
+    """캐시 이미지의 재생성 가능 여부 반환."""
+    image_bytes = require_cached_image(image_id)
+    response = {"available": read_regeneration_metadata(image_bytes) is not None}
+
+    return response
 
 
 @app.post("/cache/image/{image_id}/regenerate/{mode}")
-def regenerate_cached_image(image_id: str, mode: str, request: Request) -> dict:
-    # POST only from the local manager; the endpoint may spend NovelAI credits.
-    if request.headers.get("origin") != "http://127.0.0.1:8000" or request.headers.get("x-naify-action") != "regenerate-image":
-        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
-    if re.fullmatch(r"[0-9a-f]{64}", image_id) is None:
-        raise fastapi.HTTPException(status_code=400, detail="Invalid image ID")
+def regenerate_cached_image(image_id: str, mode: str, request: Request) -> dict[str, bool | str]:
+    """
+    원본 또는 현재 설정을 이용한 캐시 이미지 강제 재생성.
+
+    Args:
+        image_id: 기존 캐시 이미지 ID.
+        mode: original 또는 current 재생성 모드.
+        request: Manager HTTP 요청.
+
+    Returns:
+        재생성 성공 여부 및 유지된 이미지 ID.
+    """
+    verify_manager_request(request, "regenerate-image")
+    validate_image_id(image_id)
     if mode not in ("original", "current"):
         raise fastapi.HTTPException(status_code=400, detail="Invalid regeneration mode")
 
-    with app.state.request_condition:
-        if app.state.shutting_down:
-            raise fastapi.HTTPException(status_code=409, detail="Server is shutting down")
-        app.state.active_requests += 1
-    try:
-        image_bytes = naify_cache.get_image_from_cache(image_id)
-        if image_bytes is None:
-            raise fastapi.HTTPException(status_code=404, detail="Cached image not found")
+    with track_active_request(app, shutdown_status_code=409):
+        image_bytes = require_cached_image(image_id)
         saved = read_regeneration_metadata(image_bytes)
         if saved is None:
             raise fastapi.HTTPException(
@@ -356,17 +452,16 @@ def regenerate_cached_image(image_id: str, mode: str, request: Request) -> dict:
                 detail="This cached image has no Naify regeneration metadata"
             )
 
-        with config_lock:
-            config = naify_config.model_copy(deep=True)
+        config, secrets = snapshot_settings()
         if mode == "original":
-            # Generation and prompt settings are historical, cache policy is current.
+            # 생성 및 프롬프트 설정만 원본으로 복원, 캐시 정책은 현재 설정 유지.
             config.generation = saved["config"].generation
             config.prompt = saved["config"].prompt
 
-        print_log(image_id, f"Regeneration requested ({mode})")
+        print_log(image_id, f"Regenerate | {mode}")
         naify_image_fetcher.fetch_image(
             image_id=image_id,
-            secrets=naify_secrets,
+            secrets=secrets,
             config=config,
             prompt=saved["prompt"],
             worker_thread=app.state.generation_worker,
@@ -375,48 +470,44 @@ def regenerate_cached_image(image_id: str, mode: str, request: Request) -> dict:
             char3=saved["char3"],
             force_regeneration=True
         )
-        return {"regenerated": True, "image_id": image_id}
-    finally:
-        with app.state.request_condition:
-            app.state.active_requests -= 1
-            app.state.request_condition.notify_all()
+        response = {"regenerated": True, "image_id": image_id}
+
+    return response
 
 
 @app.delete("/cache")
-def delete_all_cache(request: Request) -> dict:
-    # 다른 사이트에서 사용자의 로컬 캐시를 지우는 요청을 차단한다.
-    origin = request.headers.get("origin")
-    action = request.headers.get("x-naify-action")
-    if origin != "http://127.0.0.1:8000" or action != "clear-cache":
-        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
-
+def delete_all_cache(request: Request) -> dict[str, int]:
+    """Manager 요청에 따른 전체 캐시 삭제."""
+    verify_manager_request(request, "clear-cache")
     deleted_count = naify_cache.clear_cache()
-    return {"deleted_count": deleted_count}
+    response = {"deleted_count": deleted_count}
+
+    return response
 
 
 @app.delete("/cache/image/{image_id}")
-def delete_cached_image(image_id: str, request: Request) -> dict:
-    if request.headers.get("origin") != "http://127.0.0.1:8000" or request.headers.get("x-naify-action") != "delete-image":
-        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
-    if re.fullmatch(r"[0-9a-f]{64}", image_id) is None:
-        raise fastapi.HTTPException(status_code=400, detail="Invalid image ID")
+def delete_cached_image(image_id: str, request: Request) -> dict[str, bool]:
+    """Manager 요청에 따른 개별 캐시 이미지 삭제."""
+    verify_manager_request(request, "delete-image")
+    validate_image_id(image_id)
     if not naify_cache.delete_image_from_cache(image_id):
         raise fastapi.HTTPException(status_code=404, detail="Cached image not found")
-    return {"deleted": True}
+
+    response = {"deleted": True}
+
+    return response
 
 
 @app.post("/queue/cancel_pending")
-def cancel_pending_generation_requests(request: Request) -> dict:
-    # 웹 관리자에서 발생한 명시적인 요청만 허용한다.
-    origin = request.headers.get("origin")
-    action = request.headers.get("x-naify-action")
-    if origin != "http://127.0.0.1:8000" or action != "cancel-pending":
-        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
+def cancel_pending_generation_requests(request: Request) -> dict[str, int]:
+    """현재 생성 작업을 제외한 대기 요청 일괄 취소."""
+    verify_manager_request(request, "cancel-pending")
+    with app.state.request_condition:
+        if app.state.shutting_down:
+            raise fastapi.HTTPException(status_code=409, detail="Server is shutting down")
 
-    if app.state.shutting_down:
-        raise fastapi.HTTPException(status_code=409, detail="Server is shutting down")
+        cancelled_count = naify_image_fetcher.cancel_pending_requests()
 
-    cancelled_count = naify_image_fetcher.cancel_pending_requests()
     response = {"cancelled_count": cancelled_count}
 
     return response
@@ -424,118 +515,50 @@ def cancel_pending_generation_requests(request: Request) -> dict:
 
 @app.get("/get_image")
 def get_image(prompt: str, char1: str = "", char2: str = "", char3: str = "") -> fastapi.Response:
+    """
+    프롬프트 기반 캐시 조회 또는 생성 후 WebP 응답 반환.
 
-    # 1. 종료 상태 검사 및 요청 수 증가
-    with app.state.request_condition:
+    Args:
+        prompt: 공통 프롬프트.
+        char1: 첫 번째 캐릭터 프롬프트.
+        char2: 두 번째 캐릭터 프롬프트.
+        char3: 세 번째 캐릭터 프롬프트.
 
-        if app.state.shutting_down:
-            raise fastapi.HTTPException(
-                status_code=503,
-                detail="Server is shutting down"
-            )
-
-        app.state.active_requests += 1
-
-    # 2. 등록에 성공한 요청만 try/finally로 관리
-    try:
-        # 이미지 ID 생성
-        image_id: str = naify_image_fetcher.make_image_id(prompt, char1, char2, char3)
-
-        print_log(image_id, "Requested")
-
-        # 이미지 제공
+    Returns:
+        캐시 또는 생성 결과의 WebP HTTP 응답.
+    """
+    with track_active_request(app):
+        image_id = naify_image_fetcher.make_image_id(prompt, char1, char2, char3)
+        config, secrets = snapshot_settings()
         image_bytes = naify_image_fetcher.fetch_image(
             image_id=image_id,
-            secrets=naify_secrets,
-            config=naify_config,
+            secrets=secrets,
+            config=config,
             prompt=prompt,
             worker_thread=app.state.generation_worker,
             char1=char1,
             char2=char2,
             char3=char3
         )
-
         requested_webp = fastapi.Response(
             content=image_bytes,
             media_type="image/webp"
         )
 
-        return requested_webp
-
-    finally:
-        # 3. 등록된 요청만 카운트 감소
-        with app.state.request_condition:
-
-            app.state.active_requests -= 1
-
-            app.state.request_condition.notify_all()
-
-
-
-def begin_shutdown(app: fastapi.FastAPI, reason: str) -> bool:
-    with app.state.request_condition:
-        if app.state.shutting_down:
-            return False
-        app.state.shutting_down = True
-
-    print_log(content=reason)
-    threading.Thread(
-        target=shutdown_server,
-        args=(app, app.state.uvicorn_server),
-        daemon=True
-    ).start()
-    return True
+    return requested_webp
 
 
 @app.post("/shutdown")
-def request_shutdown(request: Request) -> dict:
-    if request.headers.get("origin") != "http://127.0.0.1:8000":
-        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
-
-    if not begin_shutdown(request.app, "Shutdown requested; closing log streams"):
+def request_shutdown(request: Request) -> dict[str, str]:
+    """외부 제어용 Manager 안전 종료 요청 처리."""
+    verify_manager_request(request)
+    if not begin_shutdown(request.app, "Shutdown | requested"):
         raise fastapi.HTTPException(status_code=409, detail="Shutdown already requested")
 
-    return {"message": "Server shutdown requested"}
+    response = {"message": "Server shutdown requested"}
+
+    return response
 
 
-# 서버 실행
 if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn_config = uvicorn.Config(
-        app,
-        host="127.0.0.1",
-        port=8000,
-        reload=False,
-        access_log=False,
-        use_colors=False
-    )
-
-    uvicorn_server = uvicorn.Server(uvicorn_config)
-
-    app.state.uvicorn_server = uvicorn_server
-
-    # Both listeners share one ASGI lifespan, worker, queue and cache.
-    import socket
-    from contextlib import ExitStack
-
-    with ExitStack() as stack:
-        legacy_socket = uvicorn_config.bind_socket()
-        stack.callback(legacy_socket.close)
-        sockets = [legacy_socket]
-        compact_socket = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
-        try:
-            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
-                compact_socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            compact_socket.bind(("127.0.0.1", 80))
-            sockets.append(compact_socket)
-        except OSError as exc:
-            print_log(content=f"Port 80 unavailable; using port 8000 only: {exc}")
-        uvicorn_server.run(sockets=sockets)
-
-# test urls : 
-# http://127.0.0.1:8000/
-# http://127.0.0.1:8000/config
-# http://127.0.0.1:8000/secrets
-# http://127.0.0.1:8000/secrets/status
-# http://127.0.0.1:8000/get_image?prompt=1girl
+    run_server(app)

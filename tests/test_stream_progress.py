@@ -1,7 +1,9 @@
+"""NovelAI 스트리밍 응답과 진행률 처리 검증."""
+
 import base64
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from fastapi import HTTPException
 
@@ -12,7 +14,7 @@ WEBP = b"RIFF\x04\x00\x00\x00WEBP"
 
 
 class StreamProgressTests(unittest.TestCase):
-    def test_sse_parser_handles_split_event_and_trailing_event(self):
+    def test_sse_parser_handles_split_event_and_trailing_event(self) -> None:
         lines = [
             ": heartbeat", "event: intermediate",
             'data: {"step_ix": 0,', 'data: "steps": 2}',
@@ -23,7 +25,7 @@ class StreamProgressTests(unittest.TestCase):
         self.assertEqual(events[0], ("intermediate", {"step_ix": 0, "steps": 2}))
         self.assertEqual(events[1][0], "final")
 
-    def test_stream_returns_webp_and_reports_actual_progress(self):
+    def test_stream_returns_webp_and_reports_actual_progress(self) -> None:
         lines = [
             "event: intermediate",
             'data: {"step_ix": 0, "steps": 4, "image": "preview-ignored"}', "",
@@ -34,7 +36,6 @@ class StreamProgressTests(unittest.TestCase):
         ]
         response = Mock(status_code=200)
         response.iter_lines.return_value = iter(lines)
-        from unittest.mock import MagicMock
         stream = MagicMock()
         stream.return_value.__enter__.return_value = response
 
@@ -52,12 +53,11 @@ class StreamProgressTests(unittest.TestCase):
         self.assertEqual(args, ("POST", naify_api_work.NAI_STREAM_URL))
         self.assertEqual(kwargs["json"]["parameters"]["stream"], "sse")
 
-    def test_stream_fails_without_final_image(self):
+    def test_stream_fails_without_final_image(self) -> None:
         response = Mock(status_code=200)
         response.iter_lines.return_value = iter([
             "event: intermediate", 'data: {"step_ix": 1, "steps": 2}', ""
         ])
-        from unittest.mock import MagicMock
         with patch.object(naify_api_work.httpx, "stream") as stream:
             stream.return_value.__enter__.return_value = response
             with self.assertRaises(HTTPException) as caught:
@@ -67,7 +67,7 @@ class StreamProgressTests(unittest.TestCase):
                 )
         self.assertEqual(caught.exception.status_code, 502)
 
-    def test_stream_rejects_rate_limit_without_retry(self):
+    def test_stream_rejects_rate_limit_without_retry(self) -> None:
         response = Mock(status_code=429, text='{"message":"locked"}')
         response.json.return_value = {"message": "locked"}
         with patch.object(naify_api_work.httpx, "stream") as stream:

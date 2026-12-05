@@ -1,0 +1,118 @@
+"""Manager 자동 종료, 재연결 및 대기열 상태 검증."""
+
+import asyncio
+import time
+import threading
+import unittest
+from queue import Queue
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from core import naify_image_fetcher, naify_server
+from core.naify_config import NaifyConfig, NaifySecrets
+
+
+class ManagerLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_last_connection_triggers_shutdown(self) -> None:
+        app = SimpleNamespace(state=SimpleNamespace(
+            shutting_down=False, manager_connections=0,
+            manager_disconnected_at=time.monotonic() - 2.0
+        ))
+        with patch.object(naify_server, "MANAGER_WATCH_INTERVAL", 0.001), \
+                patch.object(naify_server, "begin_shutdown", return_value=True) as shutdown:
+            await asyncio.wait_for(naify_server.watch_manager(app), timeout=1.0)
+        shutdown.assert_called_once_with(app, "Shutdown | Manager disconnected")
+
+    async def test_reconnected_manager_keeps_server_running(self) -> None:
+        app = SimpleNamespace(state=SimpleNamespace(
+            shutting_down=False, manager_connections=1,
+            manager_disconnected_at=None
+        ))
+        with patch.object(naify_server, "MANAGER_WATCH_INTERVAL", 0.001), \
+                patch.object(naify_server, "begin_shutdown") as shutdown:
+            task = asyncio.create_task(naify_server.watch_manager(app))
+            try:
+                await asyncio.sleep(0.02)
+                shutdown.assert_not_called()
+            finally:
+                app.state.shutting_down = True
+                await asyncio.wait_for(task, timeout=1.0)
+
+    async def test_never_connected_manager_does_not_trigger_shutdown(self) -> None:
+        app = SimpleNamespace(state=SimpleNamespace(
+            shutting_down=False, manager_connections=0,
+            manager_disconnected_at=None
+        ))
+        with patch.object(naify_server, "MANAGER_WATCH_INTERVAL", 0.001), \
+                patch.object(naify_server, "begin_shutdown") as shutdown:
+            task = asyncio.create_task(naify_server.watch_manager(app))
+            try:
+                await asyncio.sleep(0.02)
+                shutdown.assert_not_called()
+            finally:
+                app.state.shutting_down = True
+                await asyncio.wait_for(task, timeout=1.0)
+
+
+class ServerShutdownTests(unittest.TestCase):
+    def test_shutdown_waits_for_active_requests(self) -> None:
+        state = SimpleNamespace(
+            active_requests=1,
+            request_condition=threading.Condition(),
+            generation_worker=SimpleNamespace(is_alive=lambda: True)
+        )
+        app = SimpleNamespace(state=state)
+        server = SimpleNamespace(should_exit=False)
+        queue = Queue()
+
+        with patch.object(naify_image_fetcher, "generation_request_queue", queue):
+            worker = threading.Thread(target=naify_server.shutdown_server, args=(app, server))
+            worker.start()
+            try:
+                self.assertFalse(server.should_exit)
+                with state.request_condition:
+                    state.active_requests = 0
+                    state.request_condition.notify_all()
+            finally:
+                worker.join(timeout=1.0)
+
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(server.should_exit)
+
+    def test_port_80_failure_preserves_port_8000(self) -> None:
+        app = SimpleNamespace(state=SimpleNamespace())
+        legacy_socket = MagicMock()
+        compact_socket = MagicMock()
+        compact_socket.__enter__.return_value = compact_socket
+        compact_socket.bind.side_effect = OSError("port unavailable")
+
+        with patch.object(naify_server.uvicorn, "Config") as config, \
+                patch.object(naify_server.uvicorn, "Server") as server, \
+                patch.object(naify_server.socket, "socket", return_value=compact_socket):
+            config.return_value.bind_socket.return_value = legacy_socket
+            naify_server.run_server(app)
+
+        server.return_value.run.assert_called_once_with(sockets=[legacy_socket])
+
+
+class QueueSnapshotTests(unittest.TestCase):
+    def test_snapshot_uses_actual_queue_and_not_log_text(self) -> None:
+        queue = Queue()
+        for image_id in ("first", "second"):
+            queue.put(naify_image_fetcher.GenerationRequest(
+                image_id, NaifySecrets(), NaifyConfig(), "prompt"
+            ))
+        active = {"id": "active", "started_at": 100.0, "progress": 75}
+        with patch.object(naify_image_fetcher, "generation_request_queue", queue), \
+                patch.object(naify_image_fetcher, "active_generation", active), \
+                patch.object(naify_image_fetcher, "cache_revision", 3):
+            snapshot = naify_image_fetcher.get_queue_snapshot()
+
+        self.assertEqual(snapshot["active"], active)
+        self.assertEqual(snapshot["waiting"], ["first", "second"])
+        self.assertEqual(snapshot["count"], 2)
+        self.assertEqual(snapshot["cache_revision"], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

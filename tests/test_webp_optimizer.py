@@ -1,3 +1,5 @@
+"""WebP 압축과 재생성 메타데이터 보존 검증."""
+
 import io
 import unittest
 
@@ -9,7 +11,7 @@ from core.naify_config import NaifyConfig
 
 
 class WebPOptimizationTests(unittest.TestCase):
-    def test_quality_90_preserves_metadata_and_dimensions(self):
+    def test_quality_90_preserves_metadata_and_dimensions(self) -> None:
         image = Image.new("RGB", (48, 32), (30, 120, 190))
         source = io.BytesIO()
         exif = Image.Exif()
@@ -30,7 +32,7 @@ class WebPOptimizationTests(unittest.TestCase):
         self.assertEqual(NaifyConfig().cache.webp_quality, 90)
         self.assertEqual(WEBP_METHOD, 4)
 
-    def test_embedded_regeneration_settings_roundtrip(self):
+    def test_embedded_regeneration_settings_roundtrip(self) -> None:
         original = Image.new("RGB", (50, 36), "blue")
         exif = Image.Exif()
         exif[37510] = b"NovelAI's original prompt metadata"
@@ -53,12 +55,12 @@ class WebPOptimizationTests(unittest.TestCase):
             self.assertEqual(image.getexif()[37510], b"NovelAI's original prompt metadata")
             self.assertEqual(image.size, original.size)
 
-    def test_legacy_image_without_naify_metadata_is_not_regenerable(self):
+    def test_legacy_image_without_naify_metadata_is_not_regenerable(self) -> None:
         output = io.BytesIO()
         Image.new("RGB", (24, 24), "green").save(output, "WEBP")
         self.assertIsNone(read_regeneration_metadata(output.getvalue()))
 
-    def test_preserves_alpha(self):
+    def test_preserves_alpha(self) -> None:
         source = io.BytesIO()
         Image.new("RGBA", (32, 32), (230, 45, 70, 0)).save(source, format="WEBP")
         with Image.open(io.BytesIO(optimize_image(source.getvalue()))) as result:
