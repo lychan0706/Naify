@@ -4,6 +4,7 @@ import threading
 import re
 import asyncio
 import json
+import time
 from urllib.parse import unquote_plus
 from contextlib import asynccontextmanager
 from fastapi import Request
@@ -39,7 +40,28 @@ async def lifespan(app: fastapi.FastAPI):
 
     threading.Timer(1.0, open_manager).start()
 
-    yield
+    app.state.manager_connections = 0
+    app.state.manager_disconnected_at = None
+    watchdog = asyncio.create_task(watch_manager(app))
+    try:
+        yield
+    finally:
+        watchdog.cancel()
+        try:
+            await watchdog
+        except asyncio.CancelledError:
+            pass
+
+
+async def watch_manager(app: fastapi.FastAPI):
+    while not app.state.shutting_down:
+        await asyncio.sleep(1)
+        disconnected_at = app.state.manager_disconnected_at
+        if (app.state.manager_connections == 0
+                and disconnected_at is not None
+                and time.monotonic() - disconnected_at >= 15):
+            if begin_shutdown(app, "Manager disconnected; automatic shutdown"):
+                return
 
 
 # FastAPI 앱 생성 및 설정
@@ -94,18 +116,24 @@ def home(request: Request) -> fastapi.Response:
 @app.get("/logs/stream")
 async def stream_logs(request: Request):
     async def generate_events():
+        app = request.app
+        app.state.manager_connections += 1
+        app.state.manager_disconnected_at = None
         last_seen_id = 0
-
-        while not request.app.state.shutting_down and not await request.is_disconnected():
-            new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id)
-
-            # 종료 요청 중에는 SSE 스트림도 끝내야 Uvicorn이 연결을 기다리지 않는다.
-            if request.app.state.shutting_down:
-                break
-
-            for log_id, log in new_logs:
-                last_seen_id = log_id
-                yield f"id: {log_id}\ndata: {json.dumps(log, ensure_ascii=False)}\n\n"
+        try:
+            while not app.state.shutting_down and not await request.is_disconnected():
+                new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id)
+                if app.state.shutting_down:
+                    break
+                for log_id, log in new_logs:
+                    last_seen_id = log_id
+                    yield f"id: {log_id}\ndata: {json.dumps(log, ensure_ascii=False)}\n\n"
+                if not new_logs:
+                    yield ": heartbeat\n\n"
+        finally:
+            app.state.manager_connections -= 1
+            if app.state.manager_connections == 0:
+                app.state.manager_disconnected_at = time.monotonic()
 
     log_stream = StreamingResponse(
         generate_events(),
@@ -444,47 +472,32 @@ def get_image(prompt: str, char1: str = "", char2: str = "", char3: str = "") ->
 
 
 
-@app.post("/shutdown")
-def request_shutdown(request: Request) -> dict:
-
-    request_origin = request.headers.get("origin")
-
-    if request_origin != "http://127.0.0.1:8000":
-        raise fastapi.HTTPException(
-            status_code=403,
-            detail="Forbidden"
-        )
-
-    server = request.app.state.uvicorn_server
-
+def begin_shutdown(app: fastapi.FastAPI, reason: str) -> bool:
     with app.state.request_condition:
-
         if app.state.shutting_down:
-            raise fastapi.HTTPException(
-                status_code=409,
-                detail="Shutdown already requested"
-            )
-
+            return False
         app.state.shutting_down = True
 
-    # 대기 중인 로그 스트림도 깨어나 종료 상태를 확인하도록 한다.
-    print_log(content="Shutdown requested; closing log streams")
-
-    shutdown_thread = threading.Thread(
+    print_log(content=reason)
+    threading.Thread(
         target=shutdown_server,
-        args=(app, server,),
+        args=(app, app.state.uvicorn_server),
         daemon=True
-    )
+    ).start()
+    return True
 
-    shutdown_thread.start()
 
-    response = {
-        "message": "Server shutdown requested"
-    }
+@app.post("/shutdown")
+def request_shutdown(request: Request) -> dict:
+    if request.headers.get("origin") != "http://127.0.0.1:8000":
+        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
 
-    return response
+    if not begin_shutdown(request.app, "Shutdown requested; closing log streams"):
+        raise fastapi.HTTPException(status_code=409, detail="Shutdown already requested")
 
-    
+    return {"message": "Server shutdown requested"}
+
+
 # 서버 실행
 if __name__ == "__main__":
     import uvicorn
