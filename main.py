@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi.responses import StreamingResponse
 from fastapi import Request
 
 from core import naify_image_fetcher, naify_cache, naify_api_work
@@ -40,7 +40,7 @@ async def lifespan(app: fastapi.FastAPI):
 
     threading.Timer(1.0, open_manager).start()
 
-    app.state.manager_connections = {}
+    app.state.manager_connections = 0
     app.state.manager_disconnected_at = None
     watchdog = asyncio.create_task(watch_manager(app))
     try:
@@ -57,10 +57,9 @@ async def watch_manager(app: fastapi.FastAPI):
     while not app.state.shutting_down:
         await asyncio.sleep(0.5)
         disconnected_at = app.state.manager_disconnected_at
-        if (not app.state.manager_connections
+        if (app.state.manager_connections == 0
                 and disconnected_at is not None
                 and time.monotonic() - disconnected_at >= 1):
-            print_log(content=f"Manager shutdown watchdog | elapsed={time.monotonic() - disconnected_at:.3f}s")
             if begin_shutdown(app, "Manager disconnected; automatic shutdown"):
                 return
 
@@ -114,55 +113,33 @@ def home(request: Request) -> fastapi.Response:
     return get_image(*prompts)
 
 
-@app.websocket("/manager/ws")
-async def manager_socket(socket: WebSocket):
-    if socket.headers.get("origin") != "http://127.0.0.1:8000":
-        await socket.close(code=1008)
-        return
-    app = socket.app
-    if app.state.shutting_down:
-        await socket.close(code=1001)
-        return
-    await socket.accept()
-    manager_id = id(socket)
-    app.state.manager_connections[manager_id] = socket
-    app.state.manager_disconnected_at = None
-    print_log(content=f"Manager WebSocket connected | active={len(app.state.manager_connections)}")
-
-    async def receive_heartbeat():
-        while not app.state.shutting_down:
-            try:
-                message = await asyncio.wait_for(socket.receive_text(), timeout=2.0)
-            except asyncio.TimeoutError:
-                print_log(content="Manager heartbeat timeout")
-                return
-            if message == "close":
-                return
-
-    async def send_logs():
+@app.get("/logs/stream")
+async def stream_logs(request: Request):
+    async def generate_events():
+        app = request.app
+        app.state.manager_connections += 1
+        app.state.manager_disconnected_at = None
         last_seen_id = 0
-        while not app.state.shutting_down:
-            new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id)
-            for log_id, log in new_logs:
-                await socket.send_json({"id": log_id, "message": log})
-                last_seen_id = log_id
-
-    tasks = [asyncio.create_task(receive_heartbeat()), asyncio.create_task(send_logs())]
-    try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        app.state.manager_connections.pop(manager_id, None)
-        if not app.state.manager_connections:
-            app.state.manager_disconnected_at = time.monotonic()
-        print_log(content=f"Manager WebSocket ended | active={len(app.state.manager_connections)}")
         try:
-            await socket.close()
-        except (RuntimeError, WebSocketDisconnect, OSError):
-            pass
+            while not app.state.shutting_down and not await request.is_disconnected():
+                new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id)
+                if app.state.shutting_down:
+                    break
+                for log_id, log in new_logs:
+                    last_seen_id = log_id
+                    yield f"id: {log_id}\ndata: {json.dumps(log, ensure_ascii=False)}\n\n"
+                if not new_logs:
+                    yield ": heartbeat\n\n"
+        finally:
+            app.state.manager_connections -= 1
+            if app.state.manager_connections == 0:
+                app.state.manager_disconnected_at = time.monotonic()
 
+    log_stream = StreamingResponse(
+        generate_events(),
+        media_type="text/event-stream"
+    )
+    return log_stream
 
 @app.get("/config")
 def get_config() -> NaifyConfig:
