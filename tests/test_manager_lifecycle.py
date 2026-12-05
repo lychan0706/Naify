@@ -1,12 +1,15 @@
 """Manager 자동 종료, 재연결 및 대기열 상태 검증."""
 
 import asyncio
-import time
+import signal
 import threading
+import time
 import unittest
 from queue import Queue
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import uvicorn
 
 from core import naify_image_fetcher, naify_server
 from core.naify_config import NaifyConfig, NaifySecrets
@@ -87,12 +90,52 @@ class ServerShutdownTests(unittest.TestCase):
         compact_socket.bind.side_effect = OSError("port unavailable")
 
         with patch.object(naify_server.uvicorn, "Config") as config, \
-                patch.object(naify_server.uvicorn, "Server") as server, \
+                patch.object(naify_server, "NaifyServer") as server, \
                 patch.object(naify_server.socket, "socket", return_value=compact_socket):
             config.return_value.bind_socket.return_value = legacy_socket
             naify_server.run_server(app)
 
         server.return_value.run.assert_called_once_with(sockets=[legacy_socket])
+
+
+class TerminalSignalTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.app = SimpleNamespace(state=SimpleNamespace(shutting_down=False))
+        config = uvicorn.Config(lambda scope, receive, send: None)
+        self.server = naify_server.NaifyServer(config, self.app)
+
+    async def test_first_ctrl_c_uses_existing_shutdown_path(self) -> None:
+        with patch.object(naify_server, "begin_shutdown", return_value=True) as shutdown, \
+                patch.object(uvicorn.Server, "on_tick", new_callable=AsyncMock) as tick:
+            tick.return_value = False
+
+            # 초기화 중 신호 수신 시 즉시 종료하지 않고 첫 서버 Tick까지 보류.
+            self.server.handle_exit(signal.SIGINT, None)
+            shutdown.assert_not_called()
+            self.assertFalse(self.server.should_exit)
+
+            await self.server.on_tick(0)
+            await self.server.on_tick(1)
+
+        shutdown.assert_called_once_with(self.app, "Shutdown | Ctrl+C")
+
+    async def test_sigterm_uses_existing_shutdown_path(self) -> None:
+        with patch.object(naify_server, "begin_shutdown", return_value=True) as shutdown, \
+                patch.object(uvicorn.Server, "on_tick", new_callable=AsyncMock) as tick:
+            tick.return_value = False
+            self.server.handle_exit(signal.SIGTERM, None)
+            await self.server.on_tick(0)
+
+        shutdown.assert_called_once_with(self.app, "Shutdown | SIGTERM")
+
+    async def test_second_ctrl_c_forces_exit(self) -> None:
+        self.server.handle_exit(signal.SIGINT, None)
+        with patch.object(naify_server.os, "write"), \
+                patch.object(naify_server.os, "_exit", side_effect=SystemExit(130)) as force_exit:
+            with self.assertRaises(SystemExit):
+                self.server.handle_exit(signal.SIGINT, None)
+
+        force_exit.assert_called_once_with(130)
 
 
 class QueueSnapshotTests(unittest.TestCase):
