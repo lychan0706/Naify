@@ -873,39 +873,46 @@
             cacheRefreshQueue = cacheRefreshQueue.then(() => loadCacheGallery());
         }
 
+        let heartbeatTimer = null;
+        let reconnectTimer = null;
+        let lastRenderedId = 0;
+
         function closeServerLogs() {
+            clearInterval(heartbeatTimer);
+            clearTimeout(reconnectTimer);
             if (serverLogStream !== null) {
-                serverLogStream.close();
+                const stream = serverLogStream;
                 serverLogStream = null;
+                if (stream.readyState === WebSocket.OPEN) stream.send("close");
+                stream.close();
             }
         }
-
-        let managerId = null;
 
         function connectServerLogs() {
             closeServerLogs();
             const output = getInput("server-log-output");
             const status = getInput("log-connection-status");
-            managerId = crypto.randomUUID();
-            const stream = new EventSource(`/logs/stream?manager_id=${managerId}`);
+            const stream = new WebSocket(`ws://${location.host}/manager/ws`);
             serverLogStream = stream;
-            let lastRenderedId = 0;
 
             stream.onopen = () => {
+                if (serverLogStream !== stream) return;
+                stream.send("heartbeat");
+                heartbeatTimer = setInterval(() => {
+                    if (stream.readyState === WebSocket.OPEN) stream.send("heartbeat");
+                }, 500);
                 status.textContent = "● 연결됨";
                 status.classList.remove("disconnected");
             };
 
             stream.onmessage = (event) => {
-                const id = Number(event.lastEventId);
-                // SSE 자동 재연결 시 이미 화면에 표시한 로그는 무시한다.
-                if (Number.isSafeInteger(id) && id > 0 && id <= lastRenderedId) {
-                    return;
-                }
-
-                let message;
+                if (serverLogStream !== stream) return;
+                let message, id;
                 try {
-                    message = JSON.parse(event.data);
+                    const data = JSON.parse(event.data);
+                    id = Number(data.id);
+                    message = data.message;
+                    if (Number.isSafeInteger(id) && id > 0 && id <= lastRenderedId) return;
                 } catch (error) {
                     console.error("[Naify] 잘못된 로그 데이터:", error);
                     return;
@@ -942,7 +949,11 @@
                 }
             };
 
-            stream.onerror = () => {
+            stream.onclose = () => {
+                if (serverLogStream !== stream) return;
+                clearInterval(heartbeatTimer);
+                serverLogStream = null;
+                reconnectTimer = setTimeout(connectServerLogs, 500);
                 status.textContent = "● 연결 끊김 · 재연결 중...";
                 status.classList.add("disconnected");
             };
@@ -992,13 +1003,7 @@
         loadPresets().catch(error => showTemporaryStatus(getInput("preset-status"), error.message));
         loadConfig();
         loadApiKeyStatus();
-        window.addEventListener("pagehide", () => {
-            if (managerId !== null) {
-                navigator.sendBeacon(`/manager/disconnect?manager_id=${managerId}`);
-            }
-            closeServerLogs();
-            managerId = null;
-        });
+        window.addEventListener("pagehide", closeServerLogs);
         window.addEventListener("pageshow", (event) => {
             if (event.persisted) connectServerLogs();
         });
