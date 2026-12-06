@@ -655,6 +655,14 @@ def get_update_status() -> dict[str, Any]:
     return response
 
 
+@app.get("/update/progress")
+def get_update_progress() -> dict[str, str | int]:
+    """업데이트 다운로드의 실제 수신 바이트 조회."""
+    response = naify_updater.get_update_progress()
+
+    return response
+
+
 @app.post("/update/install")
 def install_update(request: Request) -> dict[str, str]:
     """고정 업데이트 채널 다운로드 및 안전 종료 요청."""
@@ -668,16 +676,21 @@ def install_update(request: Request) -> dict[str, str]:
         try:
             if naify_updater.pending_update is not None:
                 raise fastapi.HTTPException(status_code=409, detail="Update already staged")
+            naify_updater.set_update_progress("checking")
             update = naify_updater.check_for_update(current)
             if update is None:
                 raise fastapi.HTTPException(status_code=409, detail="No newer build available")
             print_log(content=f"Update | downloading {update.build.commit[:7]}")
             plan = naify_updater.download_update(update, Path(sys.executable).resolve())
             naify_updater.pending_update = plan
+            naify_updater.set_update_progress("restarting", update.size, update.size)
             begin_shutdown(request.app, "Shutdown | update ready")
-        except (httpx.HTTPError, ValueError) as exc:
+        except (httpx.HTTPError, ValueError, OSError) as exc:
+            naify_updater.set_update_progress("failed")
             raise fastapi.HTTPException(status_code=502, detail="Update download or verification failed") from exc
         finally:
+            if naify_updater.pending_update is None:
+                naify_updater.set_update_progress("idle")
             naify_updater.update_lock.release()
 
     response = {"message": "Update verified; restarting after queued requests"}

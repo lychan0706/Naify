@@ -28,6 +28,22 @@ UPDATE_METADATA_PATTERN = re.compile(
     re.MULTILINE
 )
 update_lock = threading.Lock()
+update_progress_lock = threading.Lock()
+update_progress: dict[str, str | int] = {"stage": "idle", "received": 0, "total": 0}
+
+
+def set_update_progress(stage: str, received: int = 0, total: int = 0) -> None:
+    """다운로드 단계와 실제 수신 바이트의 동기화."""
+    with update_progress_lock:
+        update_progress.update(stage=stage, received=received, total=total)
+
+
+def get_update_progress() -> dict[str, str | int]:
+    """현재 업데이트 진행 상태의 독립적인 스냅샷 반환."""
+    with update_progress_lock:
+        snapshot = update_progress.copy()
+
+    return snapshot
 
 
 @dataclass(frozen=True)
@@ -148,6 +164,7 @@ def download_update(update: UpdateInfo, target: Path) -> UpdatePlan:
     count = 0
     deadline = time.monotonic() + 180
     plan = None
+    set_update_progress("downloading", 0, update.size)
     try:
         with os.fdopen(descriptor, "wb") as output:
             with httpx.stream(
@@ -161,9 +178,11 @@ def download_update(update: UpdateInfo, target: Path) -> UpdatePlan:
                         raise ValueError("Update size or time limit exceeded")
                     digest.update(chunk)
                     output.write(chunk)
+                    set_update_progress("downloading", count, update.size)
             output.flush()
             os.fsync(output.fileno())
 
+        set_update_progress("verifying", count, update.size)
         if count != update.size or digest.hexdigest() != update.sha256:
             raise ValueError("Update integrity check failed")
         with staged.open("rb") as file:
@@ -180,6 +199,7 @@ def download_update(update: UpdateInfo, target: Path) -> UpdatePlan:
         plan = UpdatePlan(target, staged, update.sha256)
     finally:
         if plan is None:
+            set_update_progress("failed")
             try:
                 staged.unlink(missing_ok=True)
             except OSError:

@@ -65,6 +65,8 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"original")
             self.assertEqual(plan.staged.read_bytes(), EXE)
             self.assertEqual(plan.staged.parent, target.parent)
+            progress = updater.get_update_progress()
+            self.assertEqual(progress, {"stage": "verifying", "received": len(EXE), "total": len(EXE)})
 
     def test_corrupt_download_removed(self) -> None:
         update = updater.select_update([release()], CURRENT)
@@ -89,6 +91,15 @@ class UpdateTests(unittest.TestCase):
                 "Origin": "http://127.0.0.1:8000", "X-Naify-Action": "install-update"
             })
             self.assertEqual(response.status_code, 409)
+
+    def test_progress_endpoint_reports_actual_bytes(self) -> None:
+        client = TestClient(main.app, base_url="http://127.0.0.1:8000")
+        updater.set_update_progress("downloading", 256, 1024)
+        try:
+            self.assertEqual(client.get("/update/progress").json(),
+                             {"stage": "downloading", "received": 256, "total": 1024})
+        finally:
+            updater.set_update_progress("idle")
 
     def test_status_reports_new_version(self) -> None:
         client = TestClient(main.app, base_url="http://127.0.0.1:8000")
