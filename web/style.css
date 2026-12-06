@@ -486,7 +486,7 @@ button:disabled {
 
 .cache-gallery {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    grid-template-columns: repeat(var(--cache-columns, 4), minmax(0, 1fr));
     gap: 16px;
     margin-top: 18px;
 }
@@ -690,7 +690,7 @@ button:disabled {
 }
 
 /* 12. 대시보드 및 탭 레이아웃. */
-:root { color-scheme: dark; --color-warning: #ce9178; --thumbnail-size: 180px; }
+:root { color-scheme: dark; --color-warning: #ce9178; --cache-columns: 4; }
 [hidden] { display: none !important; }
 body { padding-top: 24px; }
 .page-header { margin-bottom: 18px; }
@@ -729,7 +729,7 @@ button:disabled:hover { transform: none; }
 #cache-meter-fill { height: 100%; width: 0; background: var(--color-success); border-radius: inherit; transition: width .3s ease; }
 .cache-meter.over-limit #cache-meter-fill { background: var(--color-warning); }
 .muted { color: var(--text-secondary); font-size: 12px; }
-.cache-gallery { grid-template-columns: repeat(auto-fill,minmax(min(100%,var(--thumbnail-size)),1fr)); gap: 10px; }
+.cache-gallery { gap: 10px; }
 .cache-gallery figure { position: relative; transition: border-color .2s, transform .2s; }
 .cache-gallery figure:hover { border-color: var(--accent-secondary); }
 .cache-gallery figure.regenerating { border-color: var(--color-success); }
@@ -797,8 +797,7 @@ button:disabled:hover { transform: none; }
 .image-file-info dd { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 @media (max-width: 768px) {
     #panel-cache .cache-gallery-panel { padding: 8px; }
-    .desktop-thumbnail-size { display: none; }
-    .cache-gallery { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 5px; }
+    .cache-gallery { gap: 5px; }
     .cache-gallery figure { padding: 2px; border-radius: 5px; }
     .cache-thumbnail-actions { gap: 2px; margin-top: 2px; }
     .cache-action-button { height: 30px; }
@@ -813,3 +812,8 @@ button:disabled:hover { transform: none; }
 .cache-action-legend svg { width: 14px; height: 14px; flex-shrink: 0; }
 #legend-current svg { color: var(--accent-primary); }
 #legend-delete svg { color: var(--color-error); }
+
+/* 14. 갤러리 열 개수 슬라이더. */
+.thumbnail-columns-control { flex-wrap: nowrap !important; }
+.thumbnail-columns-control input[type="range"] { width: clamp(70px, 24vw, 130px); min-width: 0; }
+#thumbnail-columns-value { min-width: 3em; color: var(--accent-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }

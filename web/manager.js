@@ -459,6 +459,57 @@ let cacheRenderVersion = 0;
 let cacheSummaryVersion = 0;
 let cacheImagesLoaded = false;
 const CACHE_RENDER_BATCH = 24;
+const MIN_CACHE_CELL_WIDTH = 72;
+const COMPACT_CACHE_CELL_WIDTH = 64;
+const DEFAULT_CACHE_CELL_WIDTH = 180;
+const MOBILE_CACHE_COLUMNS = 4;
+let preferredCacheColumns = null;
+let cacheColumnObserver = null;
+
+/** 가용 너비 및 간격 기반 열 개수 제한과 기본값 산정. */
+function calculateCacheColumns(width, gap, mobile, preferred) {
+    let maximum = Math.max(1, Math.floor((width + gap) / (MIN_CACHE_CELL_WIDTH + gap)));
+    // 좁은 휴대폰에서도 조작 가능한 범위 내 4열 선택 유지.
+    if (mobile && width >= MOBILE_CACHE_COLUMNS * COMPACT_CACHE_CELL_WIDTH + (MOBILE_CACHE_COLUMNS - 1) * gap) {
+        maximum = Math.max(maximum, MOBILE_CACHE_COLUMNS);
+    }
+    const defaultColumns = mobile ? MOBILE_CACHE_COLUMNS
+        : Math.max(1, Math.floor((width + gap) / (DEFAULT_CACHE_CELL_WIDTH + gap)));
+    const columns = Math.max(1, Math.min(maximum, preferred ?? defaultColumns));
+    const layout = { maximum, columns };
+
+    return layout;
+}
+
+/** 선택한 열 개수와 현재 갤러리의 가용 공간 동기화. */
+function updateCacheColumns() {
+    const gallery = getInput("cache-gallery");
+    const width = gallery.clientWidth;
+    if (width <= 0) return;
+
+    const gap = Number.parseFloat(getComputedStyle(gallery).columnGap) || 0;
+    const mobile = window.matchMedia("(max-width: 768px)").matches;
+    const layout = calculateCacheColumns(width, gap, mobile, preferredCacheColumns);
+    const slider = getInput("thumbnail-columns");
+    slider.max = String(layout.maximum);
+    slider.value = String(layout.columns);
+    slider.disabled = layout.maximum <= 1;
+    slider.setAttribute("aria-valuetext", layout.columns + "열");
+    getInput("thumbnail-columns-value").textContent = layout.columns + "열";
+    gallery.style.setProperty("--cache-columns", String(layout.columns));
+}
+
+/** 슬라이더 입력과 갤러리 크기 변화 감시. */
+function initializeCacheColumns() {
+    getInput("thumbnail-columns").addEventListener("input", () => {
+        preferredCacheColumns = Number(getInput("thumbnail-columns").value);
+        updateCacheColumns();
+    });
+
+    cacheColumnObserver = new ResizeObserver(updateCacheColumns);
+    cacheColumnObserver.observe(getInput("cache-gallery"));
+    window.addEventListener("resize", updateCacheColumns);
+}
 const regeneratedImageVersions = new Map();
 const unavailableRegeneration = new Map();
 
@@ -1316,9 +1367,7 @@ getInput("cache-sort").addEventListener("change", () => {
     renderVisibleCache();
     syncImageNavigation();
 });
-getInput("thumbnail-size").addEventListener("input", () => {
-    document.documentElement.style.setProperty("--thumbnail-size", getInput("thumbnail-size").value + "px");
-});
+initializeCacheColumns();
 getInput("image-prev").addEventListener("click", () => navigateImage(-1));
 getInput("image-next").addEventListener("click", () => navigateImage(1));
 getInput("copy-metadata").addEventListener("click", async () => {

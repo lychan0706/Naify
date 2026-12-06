@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Naify Manager</title>
-    <link rel="stylesheet" href="/static/style.css?v=cache-ui-2">
+    <link rel="stylesheet" href="/static/style.css?v=cache-columns-1">
 </head>
 <body>
     <header class="page-header">
@@ -131,7 +131,10 @@
                     <label class="inline-control" for="cache-sort">정렬
                         <select id="cache-sort"><option value="newest">최신순</option><option value="oldest">오래된순</option><option value="size">용량순</option></select>
                     </label>
-                    <label class="inline-control desktop-thumbnail-size" for="thumbnail-size">썸네일 <input type="range" id="thumbnail-size" min="120" max="300" value="180" step="20"></label>
+                    <label class="inline-control thumbnail-columns-control" for="thumbnail-columns">열 개수
+                        <input type="range" id="thumbnail-columns" min="1" max="4" value="4" step="1" disabled>
+                        <output id="thumbnail-columns-value" for="thumbnail-columns">4열</output>
+                    </label>
                     <button type="button" id="refresh-cache" class="secondary-button">목록 새로고침</button>
                     <button type="button" id="clear-cache" class="danger-button">캐시 전체 삭제</button>
                 </div>
@@ -208,6 +211,6 @@
         <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
         <button type="button" id="save-button" disabled>설정 저장</button>
     </div>
-    <script src="/static/manager.js?v=cache-ui-2" defer></script>
+    <script src="/static/manager.js?v=cache-columns-1" defer></script>
 </body>
 </html>
