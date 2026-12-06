@@ -19,6 +19,7 @@ from core.naify_logger import print_log
 NAI_API_URL: Final[str] = "https://image.novelai.net/ai/generate-image"
 NAI_STREAM_URL: Final[str] = "https://image.novelai.net/ai/generate-image-stream"
 NAI_SUBSCRIPTION_URL: Final[str] = "https://image.novelai.net/user/subscription"
+MAX_PREVIEW_BYTES: Final[int] = 4 * 1024 * 1024
 ApiKeyStatus = Literal["valid", "invalid", "unavailable", "missing"]
 
 
@@ -237,10 +238,33 @@ def iter_generation_events(lines: Iterable[str]) -> Iterator[tuple[str, dict[str
         yield parsed
 
 
+def decode_generation_preview(encoded: Any) -> tuple[bytes, str] | None:
+    """크기 제한 및 지원 이미지 형식의 중간 프리뷰 추출."""
+    preview = None
+    if not isinstance(encoded, str) or len(encoded) > (MAX_PREVIEW_BYTES + 2) // 3 * 4:
+        return preview
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        return preview
+
+    if len(data) > MAX_PREVIEW_BYTES:
+        return preview
+    if data.startswith(b"\xff\xd8\xff"):
+        preview = (data, "image/jpeg")
+    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+        preview = (data, "image/png")
+    elif is_webp(data):
+        preview = (data, "image/webp")
+
+    return preview
+
+
 def generate_image_stream(
     image_id: str, naify_secrets: NaifySecrets, naify_config: NaifyConfig,
     prompt: str, char1: str = "", char2: str = "", char3: str = "",
-    on_progress: Callable[[int], None] | None = None
+    on_progress: Callable[[int], None] | None = None,
+    on_preview: Callable[[bytes, str], None] | None = None
 ) -> bytes:
     """
     NovelAI SSE 생성 진행 단계 및 최종 WebP 수신.
@@ -254,6 +278,7 @@ def generate_image_stream(
         char2: 두 번째 캐릭터 프롬프트.
         char3: 세 번째 캐릭터 프롬프트.
         on_progress: 실제 생성 단계의 진행률 콜백.
+        on_preview: 최신 중간 이미지와 MIME 유형 전달 콜백.
 
     Returns:
         최종 WebP 이미지 바이트.
@@ -281,6 +306,10 @@ def generate_image_stream(
                     raise fastapi.HTTPException(status_code=502, detail="NovelAI image stream failed")
 
                 if event_type == "intermediate":
+                    if on_preview is not None:
+                        preview = decode_generation_preview(event.get("image"))
+                        if preview is not None:
+                            on_preview(*preview)
                     step = event.get("step_ix")
                     steps = event.get("steps") or naify_config.generation.steps
                     if (

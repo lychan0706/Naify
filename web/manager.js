@@ -60,6 +60,7 @@ function selectTab(name, focus = false) {
         if (selected && focus) button.focus();
     }
     if (name === "cache") {
+        syncLiveGeneration();
         loadCacheGallery();
     } else {
         // 숨긴 갤러리의 이전 요청 및 썸네일 DOM 정리.
@@ -267,6 +268,7 @@ async function loadPresets() {
     }
     select.value = activePreset;
     presetCount = data.names.length;
+    getInput("preset-count").textContent = presetCount + "개";
     presetsReady = true;
     setSettingsBusy(settingsBusy);
 }
@@ -701,6 +703,7 @@ function renderVisibleCache() {
     if (key !== galleryRenderKey && key !== galleryPendingKey) {
         renderCacheGallery(images, key);
     } else if (key === galleryRenderKey && galleryPendingKey === null) {
+        finishedLiveCard = null;
         syncGalleryRegeneration();
     }
 }
@@ -708,7 +711,8 @@ function renderVisibleCache() {
 /** 썸네일과 상세창의 공통 조작 상태 갱신. */
 function syncCacheItem(item) {
     const id = item.dataset.imageId;
-    const busy = regeneratingImages.has(id) || deletingImages.has(id) || clearingCache;
+    const busy = regeneratingImages.has(id) || deletingImages.has(id) || clearingCache || queueState.active?.id === id;
+    item.hidden = liveCard?.dataset.liveId === id;
     const unavailable = unavailableRegeneration.get(id) === item.dataset.imageUrl;
     item.classList.toggle("regenerating", regeneratingImages.has(id));
     for (const button of item.querySelectorAll("[data-cache-action]")) {
@@ -773,6 +777,8 @@ function createCacheActionIcon(action) {
     svg.setAttribute("aria-hidden", "true");
     const paths = action === "delete"
         ? ["M3 6h18", "M9 6V4h6v2", "M5 6l1 15h12l1-15", "M10 10v7", "M14 10v7"]
+        : action === "create" ? ["M12 5v14", "M5 12h14"]
+        : action === "rename" ? ["M4 20l4-1L20 7l-4-4L4 15Z", "M13 6l4 4"]
         : ["M20 4v7h-7", "M20 11a8 8 0 1 0-2.9 7.2"];
     if (action === "current") paths.push("M12 8v4", "M12 15h0.01");
     for (const value of paths) {
@@ -804,7 +810,13 @@ function createCacheActionButton(image, action) {
 
 /** 이미지와 독립된 세 개의 캐시 조작 버튼 구성. */
 function createCacheImageElement(image) {
-    const item = document.createElement("figure");
+    const item = finishedLiveCard?.dataset.liveId === image.id ? finishedLiveCard : document.createElement("figure");
+    if (item === finishedLiveCard) {
+        finishedLiveCard = null;
+        item.replaceChildren();
+        delete item.dataset.liveId;
+        item.className = "cache-generation-finished";
+    }
     item.dataset.imageId = image.id;
     item.dataset.imageUrl = getCacheImageUrl(image);
     const thumbnail = document.createElement("div");
@@ -837,8 +849,130 @@ function createCacheImageElement(image) {
     return item;
 }
 
+// 단일 활성 생성 카드와 최신 프리뷰 객체 URL.
+let liveCard = null;
+let finishedLiveCard = null;
+let liveToken = null;
+let livePreviewRevision = 0;
+let livePreviewUrl = null;
+let livePreviewRequest = 0;
+
+/** 이전 작업 프리뷰의 요청 무효화 및 메모리 정리. */
+function clearLiveGeneration() {
+    livePreviewRequest += 1;
+    if (livePreviewUrl !== null) URL.revokeObjectURL(livePreviewUrl);
+    livePreviewUrl = null;
+    livePreviewRevision = 0;
+    liveToken = null;
+    if (liveCard) liveCard.remove();
+    liveCard = null;
+    const empty = getInput("cache-gallery").querySelector(":scope > p");
+    if (empty) empty.hidden = false;
+}
+
+/** 활성 작업에만 할당되는 고정 크기 썸네일 구성. */
+function createLiveGenerationCard(active) {
+    const item = document.createElement("figure");
+    item.className = "live-generation-card";
+    item.dataset.liveId = active.id;
+    const preview = document.createElement("div");
+    preview.className = "live-generation-preview";
+    const image = document.createElement("img");
+    image.alt = "생성 중인 이미지 미리보기";
+    image.hidden = true;
+    const spinner = document.createElement("div");
+    spinner.className = "live-generation-spinner";
+    spinner.appendChild(createCacheActionIcon("original"));
+    const status = document.createElement("span");
+    status.className = "live-generation-status";
+    status.setAttribute("role", "status");
+    preview.append(image, spinner, status);
+    const progress = document.createElement("div");
+    progress.className = "live-generation-progress";
+    progress.appendChild(document.createElement("div"));
+    const actions = document.createElement("div");
+    actions.className = "cache-thumbnail-actions";
+    for (const action of ["original", "current", "delete"]) {
+        const button = createCacheActionButton(active, action);
+        button.disabled = true;
+        actions.appendChild(button);
+    }
+    item.append(preview, progress, actions);
+
+    return item;
+}
+
+/** 최신 프리뷰만 로드하고 이전 작업의 지연 응답 무시. */
+async function loadLivePreview(revision, token) {
+    const requestId = ++livePreviewRequest;
+    let url = null;
+    try {
+        const response = await fetch("/generation/preview/" + revision, {
+            cache:"no-store", headers:{"X-Naify-Action":"read-preview"}
+        });
+        if (!response.ok) return;
+        const blob = await response.blob();
+        if (requestId !== livePreviewRequest || token !== liveToken || !liveCard) return;
+        url = URL.createObjectURL(blob);
+        const loader = new Image();
+        loader.src = url;
+        await loader.decode();
+        if (requestId !== livePreviewRequest || token !== liveToken || !liveCard) return;
+        const image = liveCard.querySelector("img");
+        image.src = url;
+        image.hidden = false;
+        liveCard.querySelector(".live-generation-spinner").hidden = true;
+        if (livePreviewUrl !== null) URL.revokeObjectURL(livePreviewUrl);
+        livePreviewUrl = url;
+        url = null;
+    } catch (error) {
+        // 중간 프레임 오류의 최종 이미지 생성과 분리.
+        console.debug("[Naify] 프리뷰 조회 실패");
+    } finally {
+        if (url !== null) URL.revokeObjectURL(url);
+    }
+}
+
+/** 대기 요청 제외 및 활성 작업 한 장의 상태 갱신. */
+function syncLiveGeneration() {
+    const active = queueConnected ? queueState.active : null;
+    if (currentTab !== "cache" || !active) return;
+    const token = active.id + ":" + active.started_at;
+    if (token !== liveToken) {
+        clearLiveGeneration();
+        liveToken = token;
+        liveCard = createLiveGenerationCard(active);
+        getInput("cache-gallery").prepend(liveCard);
+        const empty = getInput("cache-gallery").querySelector(":scope > p");
+        if (empty) empty.hidden = true;
+        syncRegenerationButtons();
+    }
+    const status = liveCard.querySelector(".live-generation-status");
+    const stage = active.stage || (active.progress > 0 ? "streaming" : "requesting");
+    status.textContent = stage === "saving" ? "저장 중..." : stage === "requesting"
+        ? "API 응답 대기" : active.progress + "%";
+    liveCard.querySelector(".live-generation-progress > div").style.width = active.progress + "%";
+    if (Number.isInteger(active.preview_revision) && active.preview_revision > 0
+        && active.preview_revision !== livePreviewRevision) {
+        livePreviewRevision = active.preview_revision;
+        loadLivePreview(active.preview_revision, token);
+    }
+}
+
+/** 완료 또는 실패 시 기존 캐시 복원 및 성공 카드 재사용. */
+function settleLiveGeneration(images) {
+    if (!liveCard || queueState.active) return;
+    const id = liveCard.dataset.liveId;
+    const cached = images.find(image => image.id === id);
+    if (cached) {
+        finishedLiveCard = liveCard;
+    }
+    clearLiveGeneration();
+    syncRegenerationButtons();
+}
+
 /** 탭 이탈 시 대량 썸네일 DOM 정리 및 목록 데이터 유지. */
-function resetCacheGallery() {
+function resetCacheGallery(preserveLive = false) {
     cacheRenderVersion += 1;
     galleryRenderKey = null;
     galleryPendingKey = null;
@@ -846,7 +980,13 @@ function resetCacheGallery() {
     galleryRenderedCount = 0;
     galleryTargetCount = 0;
     galleryAppending = false;
-    getInput("cache-gallery").replaceChildren();
+    if (!preserveLive) {
+        clearLiveGeneration();
+        finishedLiveCard = null;
+    }
+    const gallery = getInput("cache-gallery");
+    if (preserveLive && liveCard) gallery.replaceChildren(liveCard);
+    else gallery.replaceChildren();
     getInput("cache-load-more").hidden = true;
 }
 
@@ -886,6 +1026,7 @@ async function appendCacheGallery() {
             galleryPendingKey = null;
             syncGalleryMore();
             syncGalleryRegeneration();
+            finishedLiveCard = null;
             // 화면 안에 계속 남아 있는 더 보기 버튼의 다음 묶음 감지.
             if (galleryObserver && !getInput("cache-load-more").hidden) {
                 galleryObserver.unobserve(getInput("cache-load-more"));
@@ -899,13 +1040,14 @@ async function appendCacheGallery() {
 function renderCacheGallery(images, key) {
     const gallery = getInput("cache-gallery");
     const previousCount = galleryRenderedCount;
-    resetCacheGallery();
+    resetCacheGallery(true);
     galleryPendingKey = key;
     galleryImages = images;
     galleryTargetCount = Math.min(images.length, Math.max(CACHE_PAGE_SIZE, previousCount));
     if (images.length === 0) {
         const empty = document.createElement("p");
         empty.textContent = "저장된 캐시 이미지가 없습니다.";
+        empty.hidden = liveCard !== null;
         gallery.appendChild(empty);
         galleryRenderKey = key;
         galleryPendingKey = null;
@@ -968,6 +1110,7 @@ async function loadCacheGallery() {
         const sizeMB = (data.cache_size / (1024 * 1024)).toFixed(2);
         statusElement.textContent = `저장된 이미지 ${data.image_count}개 · 사용 용량 ${sizeMB} MB`;
         cacheImages = data.images;
+        settleLiveGeneration(cacheImages);
         cacheImagesLoaded = true;
         cacheSize = data.cache_size;
         for (const id of unavailableRegeneration.keys()) {
@@ -1004,6 +1147,10 @@ async function loadCacheGallery() {
             return superseded;
         }
         statusElement.textContent = "캐시 목록을 불러오지 못했습니다.";
+        if (!queueState.active) {
+            clearLiveGeneration();
+            syncGalleryRegeneration();
+        }
         renderVisibleCache();
         getInput("overview-cache").textContent = "—";
         console.error("[Naify] 캐시 조회 실패:", error);
@@ -1030,7 +1177,7 @@ function setRegenerationButtonsDisabled(disabled) {
 function syncRegenerationButtons() {
     const id = selectedCacheImage?.id;
     const exists = id !== undefined && cacheImages.some(image => image.id === id);
-    const busy = clearingCache || regeneratingImages.has(id) || deletingImages.has(id);
+    const busy = clearingCache || regeneratingImages.has(id) || deletingImages.has(id) || queueState.active?.id === id;
     const disabled = !exists || busy || !selectedImageRegenerable;
     setRegenerationButtonsDisabled(disabled);
     getInput("image-delete").disabled = !exists || busy;
@@ -1087,7 +1234,7 @@ async function showImageDialog(image) {
 async function regenerateImage(image, mode) {
     const imageId = image.id;
     if (clearingCache || regeneratingImages.has(imageId) || deletingImages.has(imageId)
-        || unavailableRegeneration.get(imageId) === getCacheImageUrl(image)) return;
+        || queueState.active?.id === imageId || unavailableRegeneration.get(imageId) === getCacheImageUrl(image)) return;
 
     const status = getInput("image-dialog-status");
     const galleryStatus = getInput("cache-action-status");
@@ -1147,7 +1294,7 @@ async function regenerateSelectedImage(mode) {
 /** 갤러리와 상세창의 공통 개별 삭제 및 목록 갱신. */
 async function deleteCachedImage(image) {
     const imageId = image.id;
-    if (clearingCache || deletingImages.has(imageId) || regeneratingImages.has(imageId)) return;
+    if (clearingCache || deletingImages.has(imageId) || regeneratingImages.has(imageId) || queueState.active?.id === imageId) return;
     deletingImages.add(imageId);
     syncRegenerationButtons();
     const status = getInput("cache-action-status");
@@ -1478,11 +1625,14 @@ function receiveQueueSnapshot(event) {
         return;
     }
 
+    const previousActive = queueState.active;
     queueConnected = true;
     queueState = snapshot;
     renderGenerationQueue();
+    syncLiveGeneration();
 
-    if (lastCacheRevision !== null && snapshot.cache_revision !== lastCacheRevision) {
+    const finished = previousActive !== null && snapshot.active === null;
+    if (finished || (lastCacheRevision !== null && snapshot.cache_revision !== lastCacheRevision)) {
         loadCacheGallery();
     }
     lastCacheRevision = snapshot.cache_revision;
@@ -1512,6 +1662,8 @@ function connectServerLogs() {
         status.textContent = "● 연결 끊김 · 재연결 중...";
         status.classList.add("disconnected");
         queueConnected = false;
+        clearLiveGeneration();
+        syncRegenerationButtons();
         getInput("overview-cache").textContent = "—";
         getInput("overview-active").textContent = "—";
         getInput("overview-waiting").textContent = "—";
@@ -1583,6 +1735,9 @@ getInput("image-delete").addEventListener("click", () => {
     if (selectedCacheImage) deleteCachedImage(selectedCacheImage);
 });
 for (const [id, action] of [
+    ["preset-create", "create"],
+    ["preset-rename", "rename"],
+    ["preset-delete", "delete"],
     ["image-regenerate-original", "original"],
     ["image-regenerate-current", "current"],
     ["image-delete", "delete"],
