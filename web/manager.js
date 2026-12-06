@@ -175,7 +175,8 @@ function selectTab(name, focus = false) {
         getInput("test-cache-more").hidden = true;
     }
     syncDirtyState();
-    syncTestDock();
+    syncTestResultPlacement();
+    if (direction !== 0) getInput("dashboard-content").scrollTop = 0;
     if (name === "logs" && getInput("log-autoscroll").checked) {
         const output = getInput("server-log-output");
         output.scrollTop = output.scrollHeight;
@@ -2051,7 +2052,6 @@ let testCacheBusy = false;
 let testSelectedImage = null;
 const testCompactQuery = window.matchMedia("(max-width: 900px)");
 let testSettingsExpanded = !testCompactQuery.matches;
-let testOutcome = "idle";
 
 /** 입력값에 맞춘 단축 Markdown URL 예시 구성. */
 function updateTestUrlExample() {
@@ -2085,36 +2085,13 @@ function syncTestSettingsSummary() {
     getInput("test-settings-summary").hidden = testSettingsExpanded;
 }
 
-/** 하단 결과 패널의 높이만큼 본문 여백 확보. */
-function updateTestDockSpace() {
-    const dock = getInput("test-result-dock");
-    const space = dock.hidden ? 0 : dock.offsetHeight + 16;
-    document.documentElement.style.setProperty("--test-dock-space", space + "px");
-}
-
-/** 동일한 생성 결과 및 진행률을 좁은 화면의 고정 패널에 반영. */
-function syncTestDock() {
-    const dock = getInput("test-result-dock");
-    dock.hidden = currentTab !== "test" || !testCompactQuery.matches;
-    const preview = getInput("test-dock-image");
-    if (testResultUrl !== null && preview.getAttribute("src") !== testResultUrl) preview.src = testResultUrl;
-    if (testResultUrl === null) preview.removeAttribute("src");
-    preview.hidden = testResultUrl === null;
-    getInput("test-dock-placeholder").hidden = testResultUrl !== null;
-    const pending = testRequestToken !== null;
-    const progress = getInput("test-dock-progress");
-    const source = getInput("test-progress");
-    progress.hidden = !pending;
-    progress.classList.toggle("running", source.classList.contains("running") && pending);
-    const value = source.getAttribute("aria-valuenow");
-    if (pending && value !== null) progress.setAttribute("aria-valuenow", value);
-    else progress.removeAttribute("aria-valuenow");
-    getInput("test-dock-fill").style.width = pending ? getInput("test-progress-fill").style.width : "0%";
-    getInput("test-dock-elapsed").textContent = getInput("test-progress-elapsed").textContent;
-    const status = pending ? (queueConnected ? (source.classList.contains("running") ? "생성 중" : "대기 중") : "상태 확인 중")
-        : testOutcome === "success" ? "생성 완료" : testOutcome === "error" ? "생성 실패" : "생성 대기";
-    setStatus(getInput("test-dock-status"), status, !pending && testOutcome !== "idle" ? testOutcome : "neutral");
-    updateTestDockSpace();
+/** 좁은 화면에서 동일 결과 카드를 탭 바 아래 고정 영역으로 이동. */
+function syncTestResultPlacement() {
+    const pinned = getInput("test-result-pinned");
+    const card = getInput("test-result-card");
+    const target = testCompactQuery.matches ? pinned : getInput("test-result-home");
+    if (card.parentElement !== target) target.appendChild(card);
+    pinned.hidden = currentTab !== "test" || !testCompactQuery.matches;
 }
 
 /** 테스트 입력 초기값과 조작 가능 상태 동기화. */
@@ -2186,7 +2163,6 @@ function setTestResult(blob) {
     if (testResultUrl !== null) image.src = testResultUrl;
     image.hidden = testResultUrl === null;
     getInput("test-result-empty").hidden = testResultUrl !== null;
-    syncTestDock();
 }
 
 /** 현재 테스트 요청에 해당하는 최신 중간 프리뷰만 반영. */
@@ -2206,10 +2182,7 @@ async function loadTestPreview(revision, token) {
 
 /** 공유 대기열에서 현재 테스트 요청의 생성 단계 표시. */
 function syncTestProgress() {
-    if (testRequestToken === null) {
-        syncTestDock();
-        return;
-    }
+    if (testRequestToken === null) return;
     const progress = getInput("test-progress");
     const active = queueConnected && queueState.active?.test_token === testRequestToken ? queueState.active : null;
     progress.classList.toggle("running", active !== null);
@@ -2217,7 +2190,6 @@ function syncTestProgress() {
         getInput("test-progress-elapsed").textContent = queueConnected ? "대기 중" : "상태 확인 중";
         progress.removeAttribute("aria-valuenow");
         getInput("test-progress-fill").style.width = "0%";
-        syncTestDock();
         return;
     }
     progress.setAttribute("aria-valuenow", String(active.progress));
@@ -2227,7 +2199,6 @@ function syncTestProgress() {
         loadTestPreview(testPreviewRevision, testRequestToken);
     }
     updateTestElapsed();
-    syncTestDock();
 }
 
 /** 기존 대기열과 동일한 경과 시간 표시. */
@@ -2237,7 +2208,6 @@ function updateTestElapsed() {
     const elapsed = Math.max(0, Date.now() / 1000 - active.started_at);
     const label = elapsed.toFixed(2) + "sec";
     getInput("test-progress-elapsed").textContent = label;
-    getInput("test-dock-elapsed").textContent = label;
 }
 
 /** 임시 입력으로 강제 신규 생성 요청 및 최종 이미지 표시. */
@@ -2254,7 +2224,6 @@ async function generateTestImage() {
         return;
     }
     testRequestToken = token;
-    testOutcome = "idle";
     testPreviewRevision = 0;
     setTestResult(null);
     getInput("test-progress").hidden = false;
@@ -2272,11 +2241,9 @@ async function generateTestImage() {
         if (!response.ok) throw new Error(await getResponseError(response));
         const blob = await response.blob();
         testRequestToken = null;
-        testOutcome = "success";
         setTestResult(blob);
-        setStatus(status, "테스트 생성 완료!", "success");
+        setStatus(status, "");
     } catch (error) {
-        testOutcome = "error";
         setTestResult(null);
         setStatus(status, "테스트 생성 실패: " + error.message, "error");
     } finally {
@@ -2284,7 +2251,6 @@ async function generateTestImage() {
         getInput("test-progress").hidden = true;
         getInput("test-progress").classList.remove("running");
         syncTestControls();
-        syncTestDock();
         if (currentTab === "test") loadTestCache();
     }
 }
@@ -2413,7 +2379,7 @@ async function restoreTestImage(image) {
         updateTestUrlExample();
         if (dialog.open) dialog.close();
         selectTab("test");
-        getInput("panel-test").scrollIntoView({block:"start"});
+        getInput("dashboard-content").scrollTop = 0;
         showTemporaryStatus(getInput("test-generation-status"), "이미지 설정 불러오기 완료!");
     } catch (error) {
         showTemporaryStatus(status, "설정 불러오기 실패: " + error.message);
@@ -2488,7 +2454,7 @@ function initializeTestGeneration() {
     testCompactQuery.addEventListener("change", () => {
         testSettingsExpanded = !testCompactQuery.matches;
         syncTestSettingsSummary();
-        syncTestDock();
+        syncTestResultPlacement();
     });
     for (const id of TEST_SCENE_IDS) getInput("test-" + id).addEventListener("input", updateTestUrlExample);
     getInput("test-url-copy").addEventListener("click", async () => {
@@ -2500,15 +2466,9 @@ function initializeTestGeneration() {
             showTemporaryStatus(status, "복사 실패 · 예시를 직접 선택해 복사해 주세요.");
         }
     });
-    getInput("test-dock-open").addEventListener("click", () => {
-        const card = getInput("test-result-card");
-        card.focus({preventScroll: true});
-        card.scrollIntoView({block:"start", behavior:"instant"});
-    });
-    new ResizeObserver(updateTestDockSpace).observe(getInput("test-result-dock"));
     syncTestSettingsSummary();
     updateTestUrlExample();
-    syncTestDock();
+    syncTestResultPlacement();
     getInput("test-load-saved").addEventListener("click", loadSavedTestSettings);
     getInput("test-generate").addEventListener("click", generateTestImage);
     getInput("test-cache-refresh").addEventListener("click", loadTestCache);
