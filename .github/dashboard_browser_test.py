@@ -74,6 +74,10 @@ def run() -> None:
                     route.fulfill(json=CONFIG)
             elif path == "/secrets/status":
                 route.fulfill(json={"configured": True, "validation": "valid"})
+            elif path == "/update":
+                route.fulfill(json={"supported": True, "available": True, "current": "aaaaaaa", "latest": "bbbbbbb", "size": 24000000})
+            elif path == "/update/install":
+                route.fulfill(json={"message": "Update verified"})
             elif path == "/cache/summary":
                 route.fulfill(json={"cache_size": sum(image["size"] for image in IMAGES)})
             elif path == "/cache/status":
@@ -98,6 +102,9 @@ def run() -> None:
         page.route("http://127.0.0.1:8000/**", route_request)
         page.goto("http://127.0.0.1:8000/")
         expect(page.locator("#dirty-status")).to_have_text("모든 설정 저장됨")
+        expect(page.locator("#update-version")).to_have_text("Naify · aaaaaaa")
+        expect(page.locator("#update-install")).to_be_enabled()
+        expect(page.locator("#update-status")).to_contain_text("bbbbbbb")
         expect(page.locator("#save-button")).to_be_disabled()
         assert page.locator("#preset-select option").evaluate_all("els => els.map(el => el.value)") == ["가나다", "나무", "alpha", "default", "other", "zeta"]
         expect(page.locator("#preset-select")).to_have_value("default")
@@ -167,6 +174,7 @@ def run() -> None:
         assert page.locator("#panel-cache").evaluate("el => getComputedStyle(el).animationName") == "panel-slide-next"
         expect(page.locator("#panel-settings")).to_be_hidden()
         expect(page.locator("#max_cache_size")).to_be_visible()
+        assert page.locator(".cache-settings-panel .settings-fields").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 2
         assert page.locator("#cache-gallery-panel").evaluate("el => el.tagName") == "SECTION"
         assert page.locator("#cache-gallery-panel summary").count() == 0
         assert page.locator(".cache-settings-panel fieldset").count() == 0
@@ -354,6 +362,12 @@ def run() -> None:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors, errors
         print("PASS: 390px mobile layout, no page errors")
+        page.locator("#tab-cache").click()
+        assert page.locator(".cache-settings-panel .settings-fields").evaluate("el => getComputedStyle(el).display") != "grid"
+        page.locator("#update-install").click()
+        expect(page.locator("#update-status")).to_contain_text("자동 재실행")
+        assert "/update/install" in requests
+        print("PASS: update notice/install and responsive cache settings")
         browser.close()
 
 

@@ -878,3 +878,24 @@ button:disabled:hover { transform: none; }
 @media (prefers-reduced-motion: reduce) {
     .live-generation-spinner,.cache-generation-finished { animation:none; }
 }
+
+/* 19. 개발 빌드 업데이트 상태 및 재실행 제어. */
+.update-panel { display:flex; align-items:center; gap:8px; margin-top:14px; padding:12px; border:1px solid var(--border-color); border-radius:8px; background:var(--bg-card); flex-wrap:wrap; }
+.update-copy { flex:1 1 160px; min-width:0; display:grid; gap:4px; }
+.update-copy strong { color:var(--accent-primary); font-size:13px; }
+.update-copy span { color:var(--text-secondary); font-size:12px; overflow-wrap:anywhere; }
+.update-panel button { font-size:12px; padding:8px 12px; }
+
+/* 20. 넓은 화면의 캐시 설정 2열 배치. */
+@media (min-width: 900px) {
+    #panel-cache .cache-settings-panel .settings-fields {
+        display: grid;
+        grid-template-columns: repeat(2,minmax(0,1fr));
+        gap: 24px;
+        align-items: center;
+    }
+    #panel-cache .cache-settings-panel .settings-fields > div {
+        margin: 0;
+        grid-template-columns: minmax(0,1fr) minmax(80px,120px);
+    }
+}
