@@ -2,9 +2,9 @@
 <html lang="ko">
     <head>
         <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
         <title>Naify</title>
-        <link rel="stylesheet" href="/static/style.css?v=test-generation-6">
+        <link rel="stylesheet" href="/static/style.css?v=test-generation-7">
     </head>
     <body>
         <header class="page-header">
@@ -18,47 +18,51 @@
                         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14m0-14C9 4 5 4 2 5v14c3-1 7-1 10 2 3-3 7-3 10-2V5c-3-1-7-1-10 2Z"/></svg>
                         튜토리얼
                     </button>
+                    <button type="button" id="dashboard-toggle" class="secondary-button icon-button" aria-controls="dashboard-overview" aria-expanded="true" aria-label="대시보드 접기" title="대시보드 접기">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
                 </div>
             </div>
             <p id="connection-help" class="connection-help" role="status" hidden>Naify를 다시 실행해 주세요.</p>
-            <div class="update-panel" id="update-panel" hidden>
-                <div class="update-copy">
-                    <strong id="update-version">Naify</strong>
-                    <span id="update-status" role="status" aria-live="polite"></span>
-                </div>
-                <button type="button" id="update-check" class="secondary-button icon-button" aria-label="업데이트 확인" title="업데이트 확인"></button>
-                <button type="button" id="update-install" hidden>업데이트 및 재시작</button>
-                <progress id="update-progress" max="100" aria-label="업데이트 다운로드 진행률" hidden></progress>
-            </div>
-            <section class="generation-queue" aria-labelledby="generation-queue-title">
-                <div class="overview-grid">
-                    <div class="overview-card"><span>생성 중</span><strong id="overview-active">—</strong></div>
-                    <div class="overview-card"><span>대기 중</span><strong id="overview-waiting">—</strong></div>
-                    <div class="overview-card overview-cache-card">
-                        <span>이미지 캐시</span>
-                        <div class="overview-cache-values"><strong id="overview-cache">—</strong><span id="overview-cache-limit">/ — MB</span></div>
-                        <div class="cache-meter overview-cache-meter" id="overview-cache-meter" role="progressbar" aria-label="이미지 캐시 사용량" aria-valuemin="0" aria-valuemax="100"><div id="overview-cache-fill"></div></div>
+            <div id="dashboard-overview">
+                <div class="update-panel" id="update-panel" hidden>
+                    <div class="update-copy">
+                        <strong id="update-version">Naify</strong>
+                        <span id="update-status" role="status" aria-live="polite"></span>
                     </div>
+                    <button type="button" id="update-check" class="secondary-button icon-button" aria-label="업데이트 확인" title="업데이트 확인"></button>
+                    <button type="button" id="update-install" hidden>업데이트 및 재시작</button>
+                    <progress id="update-progress" max="100" aria-label="업데이트 다운로드 진행률" hidden></progress>
                 </div>
-                <div class="generation-queue-header">
-                    <h2 id="generation-queue-title">이미지 생성 대기열</h2>
-                    <span id="generation-queue-summary" role="status">상태 확인 중...</span>
-                    <button type="button" id="cancel-pending-button" class="danger-button" disabled>대기 취소</button>
-                </div>
-                <div id="generation-queue-slots" class="generation-queue-slots" aria-label="현재 이미지 생성 대기열">
-                    <div class="generation-queue-empty">대기 중인 이미지가 없습니다.</div>
-                </div>
-                <p id="cancel-pending-status" class="queue-action-status" role="status" aria-live="polite"></p>
-            </section>
+                <section class="generation-queue" aria-labelledby="generation-queue-title">
+                    <div class="overview-grid">
+                        <div class="overview-card"><span>생성 중</span><strong id="overview-active">—</strong></div>
+                        <div class="overview-card"><span>대기 중</span><strong id="overview-waiting">—</strong></div>
+                        <div class="overview-card overview-cache-card">
+                            <span>이미지 캐시</span>
+                            <div class="overview-cache-values"><strong id="overview-cache">—</strong><span id="overview-cache-limit">/ — MB</span></div>
+                            <div class="cache-meter overview-cache-meter" id="overview-cache-meter" role="progressbar" aria-label="이미지 캐시 사용량" aria-valuemin="0" aria-valuemax="100"><div id="overview-cache-fill"></div></div>
+                        </div>
+                    </div>
+                    <div class="generation-queue-header">
+                        <h2 id="generation-queue-title">이미지 생성 대기열</h2>
+                        <span id="generation-queue-summary" role="status">상태 확인 중...</span>
+                        <button type="button" id="cancel-pending-button" class="danger-button" disabled>대기 취소</button>
+                    </div>
+                    <div id="generation-queue-slots" class="generation-queue-slots" aria-label="현재 이미지 생성 대기열">
+                        <div class="generation-queue-empty">대기 중인 이미지가 없습니다.</div>
+                    </div>
+                    <p id="cancel-pending-status" class="queue-action-status" role="status" aria-live="polite"></p>
+                </section>
+            </div>
         </header>
         <main class="dashboard">
             <nav class="dashboard-tabs" role="tablist" aria-label="Naify 메뉴">
                 <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="true">생성 설정</button>
-                <button type="button" role="tab" id="tab-test" aria-controls="panel-test" aria-selected="false" tabindex="-1">테스트 생성</button>
                 <button type="button" role="tab" id="tab-cache" aria-controls="panel-cache" aria-selected="false" tabindex="-1">이미지 관리</button>
                 <button type="button" role="tab" id="tab-logs" aria-controls="panel-logs" aria-selected="false" tabindex="-1">서버 로그</button>
+                <button type="button" role="tab" id="tab-test" aria-controls="panel-test" aria-selected="false" tabindex="-1">테스트 생성</button>
             </nav>
-            <div id="test-result-pinned" hidden></div>
             <div id="dashboard-content" class="dashboard-content">
                 <div class="tab-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings">
                     <section class="settings-card preset-panel">
@@ -165,6 +169,65 @@
                         </div>
                     </details>
                 </div>
+                <div class="tab-panel" id="panel-cache" role="tabpanel" aria-labelledby="tab-cache" hidden>
+                    <section class="settings-card aligned-fields cache-settings-panel">
+                        <h2>캐시 설정</h2>
+                        <div class="settings-fields">
+                            <div><label for="max_cache_size">최대 캐시 용량(MB):</label> <input type="number" id="max_cache_size" min="1" step="any"></div>
+                            <div><label for="webp_quality">WebP 압축 품질(Q):</label> <input type="number" id="webp_quality" min="1" max="100" value="90"></div>
+                        </div>
+                        <p class="muted cache-policy-hint">최대 캐시 용량을 초과하면 오래된 이미지부터 자동으로 삭제돼요.</p>
+                    </section>
+                    <section class="settings-card cache-gallery-panel" id="cache-gallery-panel">
+                        <h2>생성된 이미지</h2>
+                        <div class="cache-gallery-content">
+                            <p id="cache-status" role="status">이미지 목록을 확인하는 중...</p>
+                            <div class="cache-meter" role="progressbar" id="cache-meter" aria-label="캐시 사용량" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="cache-meter-fill"></div></div>
+                            <p id="cache-meter-label" class="muted">저장된 용량 확인 중...</p>
+                            <div class="cache-gallery-actions">
+                                <label class="inline-control" for="cache-sort">정렬
+                                    <select id="cache-sort"><option value="newest">최신순</option><option value="oldest">오래된순</option><option value="size">용량순</option></select>
+                                </label>
+                                <label class="inline-control thumbnail-columns-control" for="thumbnail-columns">열 개수
+                                    <input type="range" id="thumbnail-columns" min="1" max="4" value="4" step="1" disabled>
+                                    <output id="thumbnail-columns-value" for="thumbnail-columns">4열</output>
+                                </label>
+                                <div class="cache-toolbar-buttons">
+                                    <button type="button" id="refresh-cache" class="secondary-button cache-toolbar-icon" title="목록 새로고침" aria-label="목록 새로고침"></button>
+                                    <button type="button" id="clear-cache" class="danger-button cache-toolbar-icon" title="이미지 전체 삭제" aria-label="이미지 전체 삭제"></button>
+                                </div>
+                            </div>
+                            <p class="cache-action-legend muted"><span id="legend-original">원본 설정 재생성</span><span id="legend-current">현재 저장된 설정 재생성</span><span id="legend-delete">삭제</span></p>
+                            <p id="cache-action-status" role="status"></p>
+                            <div id="cache-gallery" class="cache-gallery"></div>
+                            <button type="button" id="cache-load-more" class="secondary-button cache-load-more" hidden>더 보기</button>
+                        </div>
+                    </section>
+                </div>
+                <div class="tab-panel" id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" hidden>
+                    <section class="settings-card server-log-panel" aria-labelledby="server-log-title">
+                        <div class="server-log-header">
+                            <h2 id="server-log-title">실시간 서버 로그</h2>
+                            <div class="server-log-actions">
+                                <label class="inline-control" for="log-filter">종류
+                                    <select id="log-filter">
+                                        <option value="all">전체</option><option value="generation">생성</option>
+                                        <option value="success">성공</option><option value="warning">경고</option><option value="error">오류</option><option value="server">서버</option>
+                                    </select>
+                                </label>
+                                <label class="inline-control"><input type="checkbox" id="log-autoscroll" checked> 자동 스크롤</label>
+                                <button type="button" id="copy-logs" class="secondary-button">로그 복사</button>
+                            </div>
+                        </div>
+                        <div class="server-log-container">
+                            <div id="server-log-output" class="server-log-output" role="log" aria-label="Naify 서버 로그"></div>
+                            <button type="button" id="server-log-resize" class="server-log-resize" aria-label="로그 창 높이 조절" title="드래그해서 로그 창 높이 조절"></button>
+                        </div>
+
+                        <p id="log-action-status" role="status"></p>
+                        <p class="server-log-hint">최근 300줄을 표시합니다. 박스 오른쪽 아래 손잡이를 드래그해 높이를 조절할 수 있습니다.</p>
+                    </section>
+                </div>
                 <div class="tab-panel" id="panel-test" role="tabpanel" aria-labelledby="tab-test" hidden>
                     <div class="test-workspace">
                         <div class="test-inputs">
@@ -270,8 +333,12 @@
                                     <button type="button" id="test-result-open" aria-label="테스트 생성 결과 상세 보기" disabled hidden><img id="test-result-image" alt="테스트 생성 이미지"></button>
                                     <p id="test-result-empty" class="muted">생성된 이미지가 여기에 표시돼요.</p>
                                 </div>
-                                <p id="test-generation-status" role="status" aria-live="polite"></p>
-                                <button type="button" id="test-generate" disabled>테스트 생성</button>
+                                <div id="test-actions-home">
+                                    <div id="test-generation-actions">
+                                        <p id="test-generation-status" role="status" aria-live="polite"></p>
+                                        <button type="button" id="test-generate" disabled>테스트 생성</button>
+                                    </div>
+                                </div>
                             </section>
                         </div>
                     </div>
@@ -294,66 +361,8 @@
                         <button type="button" id="test-cache-more" class="secondary-button cache-load-more" hidden>더 보기</button>
                     </section>
                 </div>
-                <div class="tab-panel" id="panel-cache" role="tabpanel" aria-labelledby="tab-cache" hidden>
-                    <section class="settings-card aligned-fields cache-settings-panel">
-                        <h2>캐시 설정</h2>
-                        <div class="settings-fields">
-                            <div><label for="max_cache_size">최대 캐시 용량(MB):</label> <input type="number" id="max_cache_size" min="1" step="any"></div>
-                            <div><label for="webp_quality">WebP 압축 품질(Q):</label> <input type="number" id="webp_quality" min="1" max="100" value="90"></div>
-                        </div>
-                        <p class="muted cache-policy-hint">최대 캐시 용량을 초과하면 오래된 이미지부터 자동으로 삭제돼요.</p>
-                    </section>
-                    <section class="settings-card cache-gallery-panel" id="cache-gallery-panel">
-                        <h2>생성된 이미지</h2>
-                        <div class="cache-gallery-content">
-                            <p id="cache-status" role="status">이미지 목록을 확인하는 중...</p>
-                            <div class="cache-meter" role="progressbar" id="cache-meter" aria-label="캐시 사용량" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="cache-meter-fill"></div></div>
-                            <p id="cache-meter-label" class="muted">저장된 용량 확인 중...</p>
-                            <div class="cache-gallery-actions">
-                                <label class="inline-control" for="cache-sort">정렬
-                                    <select id="cache-sort"><option value="newest">최신순</option><option value="oldest">오래된순</option><option value="size">용량순</option></select>
-                                </label>
-                                <label class="inline-control thumbnail-columns-control" for="thumbnail-columns">열 개수
-                                    <input type="range" id="thumbnail-columns" min="1" max="4" value="4" step="1" disabled>
-                                    <output id="thumbnail-columns-value" for="thumbnail-columns">4열</output>
-                                </label>
-                                <div class="cache-toolbar-buttons">
-                                    <button type="button" id="refresh-cache" class="secondary-button cache-toolbar-icon" title="목록 새로고침" aria-label="목록 새로고침"></button>
-                                    <button type="button" id="clear-cache" class="danger-button cache-toolbar-icon" title="이미지 전체 삭제" aria-label="이미지 전체 삭제"></button>
-                                </div>
-                            </div>
-                            <p class="cache-action-legend muted"><span id="legend-original">원본 설정 재생성</span><span id="legend-current">현재 저장된 설정 재생성</span><span id="legend-delete">삭제</span></p>
-                            <p id="cache-action-status" role="status"></p>
-                            <div id="cache-gallery" class="cache-gallery"></div>
-                            <button type="button" id="cache-load-more" class="secondary-button cache-load-more" hidden>더 보기</button>
-                        </div>
-                    </section>
-                </div>
-                <div class="tab-panel" id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" hidden>
-                    <section class="settings-card server-log-panel" aria-labelledby="server-log-title">
-                        <div class="server-log-header">
-                            <h2 id="server-log-title">실시간 서버 로그</h2>
-                            <div class="server-log-actions">
-                                <label class="inline-control" for="log-filter">종류
-                                    <select id="log-filter">
-                                        <option value="all">전체</option><option value="generation">생성</option>
-                                        <option value="success">성공</option><option value="warning">경고</option><option value="error">오류</option><option value="server">서버</option>
-                                    </select>
-                                </label>
-                                <label class="inline-control"><input type="checkbox" id="log-autoscroll" checked> 자동 스크롤</label>
-                                <button type="button" id="copy-logs" class="secondary-button">로그 복사</button>
-                            </div>
-                        </div>
-                        <div class="server-log-container">
-                            <div id="server-log-output" class="server-log-output" role="log" aria-label="Naify 서버 로그"></div>
-                            <button type="button" id="server-log-resize" class="server-log-resize" aria-label="로그 창 높이 조절" title="드래그해서 로그 창 높이 조절"></button>
-                        </div>
-
-                        <p id="log-action-status" role="status"></p>
-                        <p class="server-log-hint">최근 300줄을 표시합니다. 박스 오른쪽 아래 손잡이를 드래그해 높이를 조절할 수 있습니다.</p>
-                    </section>
-                </div>
             </div>
+            <div id="test-actions-footer" hidden></div>
         </main>
         <dialog id="image-dialog" class="image-dialog" aria-labelledby="image-dialog-title">
             <div class="image-dialog-heading">
@@ -480,6 +489,6 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
             <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
             <button type="button" id="save-button" disabled>설정 저장</button>
         </div>
-        <script src="/static/manager.js?v=test-generation-6" defer></script>
+        <script src="/static/manager.js?v=test-generation-7" defer></script>
     </body>
 </html>

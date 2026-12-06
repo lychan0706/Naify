@@ -30,7 +30,11 @@
 }
 
 /* 02. 기본 레이아웃. */
-* { box-sizing: border-box; }
+* { box-sizing: border-box; scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
+.dashboard-content.cache-scrollbar { scrollbar-width: thin; }
+.dashboard-content.cache-scrollbar::-webkit-scrollbar { display: block; width: 8px; }
+.dashboard-content.cache-scrollbar::-webkit-scrollbar-thumb { background: var(--control-border); border-radius: 8px; }
 [hidden] { display: none !important; }
 body {
     margin: 0;
@@ -44,12 +48,11 @@ body {
     font: 14px/1.6 "Segoe UI", "Malgun Gothic", sans-serif;
 }
 .page-header, .dashboard { width: 100%; max-width: 1200px; margin: 0 auto; }
-.page-header { flex: 0 0 auto; margin-bottom: var(--section-gap); max-height: 44dvh; overflow-y: auto; }
+.page-header { flex: 0 0 auto; margin-bottom: var(--section-gap); }
+#dashboard-overview { max-height: 44dvh; overflow-y: auto; }
 .dashboard { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.dashboard-tabs, #test-result-pinned { flex: 0 0 auto; }
+.dashboard-tabs, #test-actions-footer { flex: 0 0 auto; }
 .dashboard-content { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; overscroll-behavior-y: contain; padding: 2px 2px calc(16px + var(--save-space) + env(safe-area-inset-bottom, 0px)); scroll-padding-block: 8px; }
-#test-result-pinned { margin-bottom: 8px; }
-.generation-queue-slots { max-height: 96px; overflow-y: auto; }
 .page-header h1 { margin: 0; color: var(--accent-primary); font-size: 32px; }
 .page-header p { margin: 0; color: var(--text-secondary); }
 h2 { font-size: 18px; line-height: 1.5; color: var(--accent-primary); margin: 0 0 var(--section-gap); }
@@ -238,7 +241,9 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 /* 08. 공통 모달 및 이미지 상세. */
 .image-dialog, .action-dialog, .tutorial-dialog { width: min(94vw,900px); max-height: 92dvh; overflow-y: auto; padding: var(--card-padding); border: 1px solid var(--border-color); border-radius: var(--radius-card); background: var(--bg-card); color: var(--text-primary); }
 .action-dialog { max-width: 440px; }
-.brand-actions { display: flex; align-items: center; margin-left: auto; }
+.brand-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+#dashboard-toggle svg { transition: transform var(--motion-normal); }
+#dashboard-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .cache-policy-hint { margin: 12px 0 0; }
 .tutorial-dialog { max-width: 640px; }
 .tutorial-dialog .image-dialog-heading h2 { min-width: 0; }
@@ -277,7 +282,7 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .image-dialog-regenerate button { min-width: 0; font-size: 13px; padding: 6px; }
 .image-metadata { border-top: 1px solid var(--border-color); padding: 12px 0; }
 .image-metadata summary { font-size: 14px; }
-.image-metadata pre { max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-input); padding: 12px; border-radius: var(--radius-control); font: 12px/1.6 Consolas,"D2Coding",monospace; }
+.image-metadata pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-input); padding: 12px; border-radius: var(--radius-control); font: 12px/1.6 Consolas,"D2Coding",monospace; }
 .image-dialog-footer p { margin: 0; overflow-wrap: anywhere; }
 .action-dialog p { white-space: pre-line; color: var(--text-secondary); }
 #action-name-field, #action-name { display: block; width: 100%; }
@@ -323,7 +328,7 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .test-url-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .test-url-heading h3 { color: var(--accent-primary); font-size: 14px; margin: 0; }
 .test-url-heading button { min-height: 30px; font-size: 12px; padding-inline: 10px; }
-#test-url-preview { margin: 8px 0; padding: 10px; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: var(--radius-control); color: var(--accent-secondary); font: 12px/1.6 Consolas,"D2Coding",monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; }
+#test-url-preview { margin: 8px 0; padding: 10px; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: var(--radius-control); color: var(--accent-secondary); font: 12px/1.6 Consolas,"D2Coding",monospace; white-space: pre-wrap; overflow-wrap: anywhere; overflow-wrap: anywhere; }
 .test-url-example p { margin: 6px 0 0; }
 .test-settings-heading { margin: 0; }
 #test-settings-toggle { display: flex; width: 100%; justify-content: space-between; padding: 0; min-height: 0; background: transparent; color: var(--accent-primary); font: inherit; text-align: left; }
@@ -340,6 +345,9 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .test-result-home { position: sticky; top: 2px; min-width: 0; }
 .test-result-card { min-width: 0; }
 #test-generate { width: 100%; margin-top: 12px; }
+#test-actions-footer { padding: 8px 2px max(8px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border-color); background: var(--bg-main); }
+#test-actions-footer #test-generate { margin-top: 0; min-height: 44px; }
+#test-actions-footer #test-generation-status { margin: 0 0 6px; font-size: var(--text-small); max-height: 20dvh; overflow-y: auto; }
 .test-result-preview { --test-preview-ratio: 1.46153846; --test-preview-max-height: 60dvh; display: grid; place-items: center; width: min(100%, calc(var(--test-preview-max-height) * var(--test-preview-ratio))); max-height: var(--test-preview-max-height); aspect-ratio: var(--test-preview-ratio); margin-inline: auto; min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--bg-input); border-radius: var(--radius-control); overflow: hidden; }
 .test-result-preview img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 #test-result-open { width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; background: transparent; border-radius: 0; }
@@ -362,29 +370,22 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .test-image-actions button { flex: 1; }
 @media (max-width: 900px) {
     .test-workspace { grid-template-columns: minmax(0,1fr); }
-    .test-result-home:empty { display: none; }
+    .test-result-home { position: static; }
     .test-cache-gallery { --cache-columns: 4; }
-    #test-result-pinned .test-result-card { padding: 8px 10px; }
-    #test-result-pinned h2 { font-size: 14px; margin-bottom: 4px; }
-    #test-result-pinned .test-result-preview { --test-preview-max-height: 24dvh; width: min(100%, 24dvh, calc(var(--test-preview-max-height) * var(--test-preview-ratio))); }
-    #test-result-pinned .test-result-preview img { width: 100%; height: 100%; max-height: none; min-height: 0; }
-    #test-result-pinned .test-result-preview p { font-size: 12px; padding: 4px; margin: 0; }
-    #test-result-pinned #test-generate { min-height: 34px; margin-top: 6px; }
-    #test-result-pinned #test-generation-status { margin: 4px 0 0; font-size: 12px; max-height: 36px; overflow-y: auto; }
-    .page-header { margin-bottom: 8px; max-height: 33dvh; }
+    .test-result-preview { --test-preview-max-height: 60dvh; }
+    .page-header { margin-bottom: 8px; }
+    #dashboard-overview { max-height: 33dvh; }
     .dashboard-tabs { margin-bottom: 8px; }
     .generation-queue { margin-top: 6px; }
-    .generation-queue-slots { max-height: 88px; }
 }
 @media (max-height: 520px) {
     body { padding-top: 8px; }
-    .page-header { max-height: 30dvh; margin-bottom: 4px; }
+    .page-header { margin-bottom: 4px; }
+    #dashboard-overview { max-height: 30dvh; }
     .dashboard-tabs { margin-bottom: 4px; }
     .dashboard-tabs button { min-height: 30px; padding-block: 4px; }
-    #test-result-pinned .test-result-preview { --test-preview-max-height: 16dvh; width: min(100%, 16dvh, calc(var(--test-preview-max-height) * var(--test-preview-ratio))); }
-    #test-result-pinned h2 { margin: 0; font-size: 12px; }
-    #test-result-pinned .test-result-card { padding: 4px 8px; }
-    #test-result-pinned #test-generate { min-height: 28px; margin-top: 4px; }
+    #test-actions-footer { padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom, 0px)); }
+    #test-actions-footer #test-generate { min-height: 36px; }
 }
 @media (max-width: 480px) { .test-cache-gallery { --cache-columns: 2; margin-inline: 0; } .dashboard-tabs button { font-size: 12px; } }
 

@@ -225,8 +225,41 @@ async function getResponseError(response) {
 }
 
 // 02. 대시보드 및 프리셋 관리.
-const TAB_NAMES = ["settings", "test", "cache", "logs"];
+const TAB_NAMES = ["settings", "cache", "logs", "test"];
 let currentTab = "settings";
+const DASHBOARD_COLLAPSED_KEY = "naify-dashboard-collapsed";
+
+/** 상단 대시보드 표시 및 접기 버튼의 접근성 상태 반영. */
+function setDashboardCollapsed(collapsed) {
+    const overview = getInput("dashboard-overview");
+    const button = getInput("dashboard-toggle");
+    overview.hidden = collapsed;
+    button.setAttribute("aria-expanded", String(!collapsed));
+    const label = collapsed ? "대시보드 펼치기" : "대시보드 접기";
+    button.setAttribute("aria-label", label);
+    button.title = label;
+}
+
+/** 화면 크기별 초기 접기 상태 및 브라우저 내 사용자 선택 보존. */
+function initializeDashboard() {
+    let collapsed = window.matchMedia("(max-width: 900px), (max-height: 520px)").matches;
+    try {
+        const saved = localStorage.getItem(DASHBOARD_COLLAPSED_KEY);
+        if (saved === "true" || saved === "false") collapsed = saved === "true";
+    } catch (error) {
+        // 저장소 제한 환경의 기본 표시 유지.
+    }
+    setDashboardCollapsed(collapsed);
+    getInput("dashboard-toggle").addEventListener("click", () => {
+        collapsed = !collapsed;
+        setDashboardCollapsed(collapsed);
+        try {
+            localStorage.setItem(DASHBOARD_COLLAPSED_KEY, String(collapsed));
+        } catch (error) {
+            // 저장소 제한 환경의 현재 화면 설정 유지.
+        }
+    });
+}
 
 /** Manager 연결을 유지하는 화면 내부 탭 전환. */
 function selectTab(name, focus = false) {
@@ -236,6 +269,7 @@ function selectTab(name, focus = false) {
     if (name === currentTab && !focus && name !== "settings") return;
     const direction = nextIndex - previousIndex;
     currentTab = name;
+    getInput("dashboard-content").classList.toggle("cache-scrollbar", name === "cache");
     for (const tab of TAB_NAMES) {
         const selected = tab === name;
         const button = getInput("tab-" + tab);
@@ -2302,13 +2336,14 @@ function showTestRequest(request) {
     setTestResult(null);
 }
 
-/** 좁은 화면에서 동일 결과 카드를 탭 바 아래 고정 영역으로 이동. */
+/** 좁은 화면에서 생성 조작 영역만 본문 외부의 하단으로 이동. */
 function syncTestResultPlacement() {
-    const pinned = getInput("test-result-pinned");
-    const card = getInput("test-result-card");
-    const target = testCompactQuery.matches ? pinned : getInput("test-result-home");
-    if (card.parentElement !== target) target.appendChild(card);
-    pinned.hidden = currentTab !== "test" || !testCompactQuery.matches;
+    const footer = getInput("test-actions-footer");
+    const actions = getInput("test-generation-actions");
+    const compact = testCompactQuery.matches;
+    const target = compact ? footer : getInput("test-actions-home");
+    if (actions.parentElement !== target) target.appendChild(actions);
+    footer.hidden = currentTab !== "test" || !compact;
 }
 
 /** 테스트 입력 초기값과 조작 가능 상태 동기화. */
@@ -2896,6 +2931,7 @@ initializeActionDialog();
 initializeDialogDismissal();
 initializeTestGeneration();
 initializeTabs();
+initializeDashboard();
 initializePromptTabs();
 initializeSettingsCollapse();
 getInput("swap-resolution").addEventListener("click", swapResolution);
