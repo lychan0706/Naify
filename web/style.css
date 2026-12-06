@@ -260,6 +260,11 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .image-dialog::backdrop, .action-dialog::backdrop, .tutorial-dialog::backdrop { background: rgb(0 0 0 / 72%); }
 .image-dialog-heading, .image-dialog-path-row, .image-dialog-footer, .image-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .image-dialog-heading h2 { margin: 0; }
+.image-dialog-heading-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.dialog-favorite-button { background: transparent; border: 0; color: var(--text-primary); }
+.dialog-favorite-button:hover, .dialog-favorite-button:disabled:hover { background: transparent; }
+.dialog-favorite-button svg { width: 26px; height: 26px; }
+.dialog-favorite-button.is-favorite { color: #f5c542; }
 .image-navigation { margin-top: 12px; }
 #image-dialog-preview { display: block; max-width: 100%; max-height: 62dvh; margin: 16px auto; object-fit: contain; border-radius: var(--radius-control); }
 .image-file-info { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 12px 0 16px; }
@@ -336,6 +341,12 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 #test-generate { width: 100%; margin-top: 12px; }
 .test-result-preview { display: grid; place-items: center; width: 100%; aspect-ratio: 1216 / 832; min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--bg-input); border-radius: var(--radius-control); overflow: hidden; }
 .test-result-preview img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+#test-result-open { width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; background: transparent; border-radius: 0; }
+#test-result-open:hover, #test-result-open:disabled { background: transparent; opacity: 1; }
+#test-result-open:disabled { cursor: default; }
+#test-result-open:not(:disabled) { cursor: zoom-in; }
+#test-result-open:active:not(:disabled) { transform: none; }
+#test-result-open:focus-visible { outline-offset: -3px; }
 .test-result-preview p { padding: 12px; text-align: center; }
 #test-progress { margin-top: 12px; }
 #test-generation-status, #test-cache-action-status { overflow-wrap: anywhere; }

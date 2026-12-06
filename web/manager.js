@@ -1089,15 +1089,15 @@ const favoriteRequests = new Set();
 
 /** 즐겨찾기 버튼의 표시 및 접근성 상태 동기화. */
 function syncFavoriteButton(button, image, test = false) {
-    const favorite = image.favorite === true;
+    const favorite = image?.favorite === true;
     const icon = button.querySelector("svg");
     icon.setAttribute("fill", favorite ? "currentColor" : "none");
     button.classList.toggle("is-favorite", favorite);
     button.setAttribute("aria-pressed", String(favorite));
     button.title = favorite ? "즐겨찾기 해제" : "즐겨찾기 추가";
     button.setAttribute("aria-label", button.title);
-    const key = (test ? "test:" : "cache:") + image.id;
-    button.disabled = !queueConnected || updateRestarting || favoriteRequests.has(key) ||
+    const key = (test ? "test:" : "cache:") + image?.id;
+    button.disabled = !image || !queueConnected || updateRestarting || favoriteRequests.has(key) ||
         (test ? testCacheBusy : clearingCache || deletingImages.has(image.id));
 }
 
@@ -1108,7 +1108,9 @@ async function toggleCacheFavorite(image, test = false) {
     favoriteRequests.add(key);
     if (test) syncTestControls();
     else syncRegenerationButtons();
-    const status = getInput(test ? "test-cache-action-status" : "cache-action-status");
+    const dialog = getInput(test ? "test-image-dialog" : "image-dialog");
+    const status = getInput(dialog.open ? (test ? "test-image-status" : "image-dialog-status") :
+        (test ? "test-cache-action-status" : "cache-action-status"));
     try {
         const prefix = test ? "/test-cache" : "/cache";
         const response = await fetch(prefix + "/image/" + encodeURIComponent(image.id) + "/favorite", {
@@ -1118,6 +1120,9 @@ async function toggleCacheFavorite(image, test = false) {
         if (!response.ok) throw new Error(await getResponseError(response));
         const result = await response.json();
         image.favorite = result.favorite;
+        const images = test ? testCacheImages : cacheImages;
+        const current = images.find(entry => entry.id === image.id);
+        if (current) current.favorite = result.favorite;
         if (test) {
             if (testSelectedImage?.id === image.id) testSelectedImage.favorite = result.favorite;
             await loadTestCache();
@@ -1558,6 +1563,8 @@ function syncRegenerationButtons() {
     const id = selectedCacheImage?.id;
     const exists = id !== undefined && cacheImages.some(image => image.id === id);
     const busy = !queueConnected || updateRestarting || clearingCache || regeneratingImages.has(id) || deletingImages.has(id) || queueState.active?.id === id;
+    const image = cacheImages.find(entry => entry.id === id);
+    syncFavoriteButton(getInput("image-dialog-favorite"), image);
     const disabled = !exists || busy || !selectedImageRegenerable;
     setRegenerationButtonsDisabled(disabled);
     getInput("image-delete").disabled = !exists || busy || cacheImages.find(image => image.id === id)?.favorite === true || favoriteRequests.has("cache:" + id);
@@ -2218,6 +2225,7 @@ let testRequestSequence = 0;
 let testDisplayedSequence = 0;
 let testPreviewRevision = 0;
 let testResultUrl = null;
+let testResultImageId = null;
 let testCacheVersion = 0;
 let testCacheImages = [];
 let testVisibleCount = TEST_PAGE_SIZE;
@@ -2293,6 +2301,9 @@ function syncTestControls() {
             button.disabled = !connected || testCacheBusy || (button.dataset.testAction === "delete" && (image.favorite || favoriteRequests.has("test:" + image.id)));
         }
     }
+    const resultAvailable = testResultImageId !== null && testCacheImages.some(image => image.id === testResultImageId);
+    getInput("test-result-open").disabled = !resultAvailable;
+    syncFavoriteButton(getInput("test-image-favorite"), testSelectedImage, true);
     getInput("test-image-restore").disabled = !connected || testCacheBusy || testSelectedImage === null;
     getInput("test-image-delete").disabled = !connected || testCacheBusy || testSelectedImage === null ||
         testSelectedImage?.favorite === true || favoriteRequests.has("test:" + testSelectedImage?.id);
@@ -2432,15 +2443,18 @@ function collectTestInput(token) {
 }
 
 /** 이전 이미지 URL 해제 및 최신 결과 표시. */
-function setTestResult(blob) {
+function setTestResult(blob, imageId = null) {
     const image = getInput("test-result-image");
-    image.hidden = true;
+    const open = getInput("test-result-open");
+    open.hidden = true;
     image.removeAttribute("src");
     if (testResultUrl !== null) URL.revokeObjectURL(testResultUrl);
     testResultUrl = blob === null ? null : URL.createObjectURL(blob);
+    testResultImageId = imageId;
     if (testResultUrl !== null) image.src = testResultUrl;
-    image.hidden = testResultUrl === null;
+    open.hidden = testResultUrl === null;
     getInput("test-result-empty").hidden = testResultUrl !== null;
+    syncTestControls();
 }
 
 /** 현재 테스트 요청에 해당하는 최신 중간 프리뷰만 반영. */
@@ -2452,7 +2466,7 @@ async function loadTestPreview(revision, token) {
         if (!response.ok) return;
         const blob = await response.blob();
         const sequence = testRequests.get(token);
-        if (sequence !== undefined && sequence === testDisplayedSequence &&
+        if (testResultImageId === null && sequence !== undefined && sequence === testDisplayedSequence &&
             testPreviewRevision === revision && queueConnected &&
             queueState.active?.test_token === token) setTestResult(blob);
     } catch (error) {
@@ -2506,10 +2520,13 @@ async function generateTestImage() {
         });
         if (!response.ok) throw new Error(await getResponseError(response));
         const blob = await response.blob();
+        const imageId = response.headers.get("X-Naify-Image-Id");
+        if (!/^[0-9a-f]{64}$/.test(imageId ?? "")) throw new Error("잘못된 이미지 ID");
         // 다음 작업의 중간 프리뷰를 이전 작업의 지연 응답으로 덮어쓰는 상황 방지.
         if (sequence >= testDisplayedSequence) {
             testDisplayedSequence = sequence;
-            setTestResult(blob);
+            testPreviewRevision = 0;
+            setTestResult(blob, imageId);
         }
     } catch (error) {
         setStatus(status, "테스트 생성 실패: " + error.message, "error");
@@ -2532,7 +2549,8 @@ function showTestImage(image) {
     testSelectedImage = image;
     getInput("test-image-preview").src = getTestImageUrl(image);
     setStatus(getInput("test-image-status"), "");
-    getInput("test-image-dialog").showModal();
+    const dialog = getInput("test-image-dialog");
+    if (!dialog.open) dialog.showModal();
     syncTestControls();
 }
 
@@ -2747,6 +2765,13 @@ function initializeTestGeneration() {
     getInput("test-load-preset").addEventListener("click", loadTestPreset);
     getInput("test-export-preset").addEventListener("click", exportTestPreset);
     getInput("test-generate").addEventListener("click", generateTestImage);
+    getInput("test-result-open").addEventListener("click", () => {
+        const image = testCacheImages.find(entry => entry.id === testResultImageId);
+        if (image) showTestImage(image);
+    });
+    getInput("test-image-favorite").addEventListener("click", () => {
+        if (testSelectedImage) toggleCacheFavorite(testSelectedImage, true);
+    });
     getInput("test-cache-refresh").addEventListener("click", loadTestCache);
     getInput("test-cache-clear").addEventListener("click", () => deleteTestImage());
     getInput("test-cache-more").addEventListener("click", () => {
@@ -2774,6 +2799,9 @@ window.addEventListener("pageshow", (event) => {
     if (event.persisted) connectServerLogs();
 });
 
+for (const id of ["image-dialog-favorite", "test-image-favorite"]) {
+    getInput(id).appendChild(createCacheActionIcon("favorite"));
+}
 initializeActionDialog();
 initializeDialogDismissal();
 initializeTestGeneration();
@@ -2828,6 +2856,10 @@ getInput("preset-create").addEventListener("click", () => managePreset("create")
 getInput("preset-rename").addEventListener("click", () => managePreset("rename"));
 getInput("preset-delete").addEventListener("click", () => managePreset("delete"));
 getInput("image-dialog-close").addEventListener("click", () => getInput("image-dialog").close());
+getInput("image-dialog-favorite").addEventListener("click", () => {
+    const image = cacheImages.find(entry => entry.id === selectedCacheImage?.id);
+    if (image) toggleCacheFavorite(image);
+});
 getInput("image-dialog").addEventListener("close", () => {
     imageDialogVersion += 1;
     selectedCacheImage = null;

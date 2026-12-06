@@ -4,7 +4,7 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Naify</title>
-        <link rel="stylesheet" href="/static/style.css?v=test-generation-4">
+        <link rel="stylesheet" href="/static/style.css?v=test-generation-5">
     </head>
     <body>
         <header class="page-header">
@@ -267,7 +267,7 @@
                             <section class="settings-card test-result-card" id="test-result-card" tabindex="-1">
                                 <h2>생성 결과</h2>
                                 <div class="test-result-preview">
-                                    <img id="test-result-image" alt="테스트 생성 이미지" hidden>
+                                    <button type="button" id="test-result-open" aria-label="테스트 생성 결과 상세 보기" disabled hidden><img id="test-result-image" alt="테스트 생성 이미지"></button>
                                     <p id="test-result-empty" class="muted">생성된 이미지가 여기에 표시돼요.</p>
                                 </div>
                                 <p id="test-generation-status" role="status" aria-live="polite"></p>
@@ -357,7 +357,10 @@
         <dialog id="image-dialog" class="image-dialog" aria-labelledby="image-dialog-title">
             <div class="image-dialog-heading">
                 <h2 id="image-dialog-title">이미지 상세</h2>
-                <button type="button" id="image-dialog-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button>
+                <div class="image-dialog-heading-actions">
+                    <button type="button" id="image-dialog-favorite" class="dialog-favorite-button icon-button" aria-label="즐겨찾기 추가" aria-pressed="false" disabled></button>
+                    <button type="button" id="image-dialog-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button>
+                </div>
             </div>
             <div class="image-navigation">
                 <button type="button" id="image-prev" class="secondary-button">이전</button>
@@ -390,7 +393,7 @@
             </div>
         </dialog>
         <dialog id="test-image-dialog" class="image-dialog test-image-dialog" aria-labelledby="test-image-title">
-            <div class="image-dialog-heading"><h2 id="test-image-title">테스트 이미지</h2><button type="button" id="test-image-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button></div>
+            <div class="image-dialog-heading"><h2 id="test-image-title">테스트 이미지</h2><div class="image-dialog-heading-actions"><button type="button" id="test-image-favorite" class="dialog-favorite-button icon-button" aria-label="즐겨찾기 추가" aria-pressed="false" disabled></button><button type="button" id="test-image-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button></div></div>
             <img id="test-image-preview" alt="테스트 이미지 확대 미리보기">
             <div class="test-image-actions">
                 <button type="button" id="test-image-restore">이미지 설정 불러오기</button>
@@ -443,6 +446,7 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
             <section class="tutorial-section" aria-labelledby="tutorial-tips-title">
                 <h3 id="tutorial-tips-title">Naify 활용 팁</h3>
                 <ul>
+                    <li>크랙에서 <strong>고성능 AI 모델</strong>을 사용하면 장면과 캐릭터를 더 정확하고 일관되게 묘사하는 프롬프트를 작성할 수 있어, 이미지의 품질과 일관성이 좋아질 수 있어요!</li>
                     <li><strong>프리셋</strong>으로 다양한 설정을 저장하고 불러오세요!</li>
                     <li><strong>테스트 생성</strong> 탭에서 새로운 그림체를 빠르게 테스트해 보세요!</li>
                     <li><strong>이미지 관리</strong> 탭에서 생성한 이미지들을 감상하고 관리하세요!</li>
@@ -475,6 +479,6 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
             <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
             <button type="button" id="save-button" disabled>설정 저장</button>
         </div>
-        <script src="/static/manager.js?v=test-generation-4" defer></script>
+        <script src="/static/manager.js?v=test-generation-5" defer></script>
     </body>
 </html>
