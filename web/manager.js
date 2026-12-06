@@ -1886,9 +1886,9 @@ async function pollUpdateProgress(token) {
             const percent = Math.max(0, Math.min(100, data.received / data.total * 100));
             progress.value = percent;
             setStatus(status, "다운로드 중 · " + percent.toFixed(1) + "%");
-        } else if (data.stage === "verifying") {
+        } else if (data.stage === "verifying" || data.stage === "starting_helper") {
             progress.value = 100;
-            setStatus(status, "무결성 검증 중...");
+            setStatus(status, data.stage === "verifying" ? "무결성 검증 중..." : "교체 프로세스 시작 확인 중...");
         }
     } catch (error) {
         // 진행률 조회 실패와 설치 요청 결과의 분리.

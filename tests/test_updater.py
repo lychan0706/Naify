@@ -38,6 +38,10 @@ def release(number: int = 11, commit: str = "b" * 40) -> dict:
 
 
 class UpdateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.addCleanup(patch.stopall)
+        patch.object(updater, "log_update").start()
+
     def test_select_highest_build_and_ignore_older(self) -> None:
         selected = updater.select_update([release(9), release(12, "c" * 40), release()], CURRENT)
         self.assertEqual(selected.build.number, 12)
@@ -101,6 +105,23 @@ class UpdateTests(unittest.TestCase):
         finally:
             updater.set_update_progress("idle")
 
+    def test_helper_failure_does_not_shutdown_server(self) -> None:
+        client = TestClient(main.app, base_url="http://127.0.0.1:8000")
+        update = updater.select_update([release()], CURRENT)
+        plan = updater.UpdatePlan(Path("Naify.exe"), Path("test.update"), HASH)
+        with patch.object(updater, "get_current_build", return_value=CURRENT), \
+                patch.object(updater, "check_for_update", return_value=update), \
+                patch.object(updater, "download_update", return_value=plan), \
+                patch.object(updater, "start_update_helper", side_effect=OSError("helper failed")), \
+                patch.object(updater, "log_update"), \
+                patch.object(main, "begin_shutdown") as shutdown:
+            response = client.post("/update/install", headers={
+                "Origin": "http://127.0.0.1:8000", "X-Naify-Action": "install-update"
+            })
+        self.assertEqual(response.status_code, 502)
+        shutdown.assert_not_called()
+        self.assertIsNone(updater.pending_update)
+
     def test_status_reports_new_version(self) -> None:
         client = TestClient(main.app, base_url="http://127.0.0.1:8000")
         with patch.object(updater, "get_current_build", return_value=CURRENT), \
@@ -130,7 +151,10 @@ class WindowsReplacementTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), new)
             self.assertEqual(Path(str(target) + ".naify-previous.exe").read_bytes(), old)
             message = log.read_text(encoding="utf-8-sig").strip()
-            self.assertTrue(message.startswith("Update installed | PID "), message)
+            self.assertIn("Helper started | PID", message)
+            self.assertIn("Naify application process exited", message)
+            self.assertIn("Executable replaced", message)
+            self.assertIn("Update installed | PID ", message)
             pid = int(message.rsplit(" ", 1)[-1])
             # 실행된 테스트용 프로세스 종료 이후 임시 EXE 정리.
             kernel = ctypes.WinDLL("kernel32", use_last_error=True)

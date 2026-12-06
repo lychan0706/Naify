@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Final
 
@@ -29,6 +30,7 @@ UPDATE_METADATA_PATTERN = re.compile(
 )
 update_lock = threading.Lock()
 update_progress_lock = threading.Lock()
+update_log_lock = threading.Lock()
 update_progress: dict[str, str | int] = {"stage": "idle", "received": 0, "total": 0}
 
 
@@ -44,6 +46,32 @@ def get_update_progress() -> dict[str, str | int]:
         snapshot = update_progress.copy()
 
     return snapshot
+
+
+def log_update(message: str, *, reset: bool = False) -> None:
+    """실행 파일 교체 이전부터 디스크에 업데이트 단계 기록."""
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+    line = f"[{timestamp}] {message}"
+    try:
+        with update_log_lock:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            with (DATA_DIR / "update.log").open("w" if reset else "a", encoding="utf-8") as output:
+                output.write(line + "\n")
+    except OSError:
+        print_log(content="Warning | update log unavailable")
+    print_log(content=f"Update | {message}")
+
+
+def describe_update_error(error: BaseException) -> str:
+    """인증 정보와 외부 URL을 제외한 업데이트 오류 정보 반환."""
+    detail = type(error).__name__
+    if isinstance(error, httpx.HTTPStatusError):
+        detail += f" | HTTP {error.response.status_code}"
+    elif isinstance(error, OSError):
+        detail += f" | errno={error.errno} | winerror={getattr(error, 'winerror', None)}"
+    elif isinstance(error, ValueError):
+        detail += f" | {error}"
+    return detail
 
 
 @dataclass(frozen=True)
@@ -165,6 +193,7 @@ def download_update(update: UpdateInfo, target: Path) -> UpdatePlan:
     deadline = time.monotonic() + 180
     plan = None
     set_update_progress("downloading", 0, update.size)
+    log_update(f"Downloading {update.build.commit[:7]} | {update.size} bytes")
     try:
         with os.fdopen(descriptor, "wb") as output:
             with httpx.stream(
@@ -182,6 +211,7 @@ def download_update(update: UpdateInfo, target: Path) -> UpdatePlan:
             output.flush()
             os.fsync(output.fileno())
 
+        log_update(f"Download complete | {count} bytes")
         set_update_progress("verifying", count, update.size)
         if count != update.size or digest.hexdigest() != update.sha256:
             raise ValueError("Update integrity check failed")
@@ -197,6 +227,7 @@ def download_update(update: UpdateInfo, target: Path) -> UpdatePlan:
                 raise ValueError("Invalid PE header")
 
         plan = UpdatePlan(target, staged, update.sha256)
+        log_update("Size, SHA-256 and PE header verified")
     finally:
         if plan is None:
             set_update_progress("failed")
@@ -215,17 +246,34 @@ $target = $env:NAIFY_UPDATE_TARGET
 $staged = $env:NAIFY_UPDATE_STAGED
 $backup = $target + '.naify-previous.exe'
 $log = $env:NAIFY_UPDATE_LOG
+$ready = $env:NAIFY_UPDATE_READY
 $replaced = $false
-try {
-    $deadline = [DateTime]::UtcNow.AddSeconds(60)
-    $old = Get-Process -Id ([int]$env:NAIFY_UPDATE_PID) -ErrorAction SilentlyContinue
-    if ($null -ne $old -and -not $old.WaitForExit(60000)) {
-        throw 'Naify did not exit'
+$old = $null
+function Write-UpdateLog([string]$message) {
+    $line = '[' + [DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss.fff') + '] ' + $message + [Environment]::NewLine
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        try {
+            [IO.File]::AppendAllText($log, $line, [Text.UTF8Encoding]::new($false))
+            return
+        } catch [IO.IOException] {
+            Start-Sleep -Milliseconds 50
+        }
     }
-    # .NET 기반 해시 계산으로 PowerShell 모듈 의존성 제거.
-    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    [Console]::Error.WriteLine($line)
+}
+try {
+    Write-UpdateLog ('Helper started | PID ' + $PID)
+    $old = Get-Process -Id ([int]$env:NAIFY_UPDATE_PID) -ErrorAction SilentlyContinue
+    # 기존 프로세스 핸들의 선확보 및 시작 신호 기록.
+    if ($null -ne $old) { $null = $old.Handle }
+    [IO.File]::WriteAllText($ready, 'ready')
+    Write-UpdateLog 'Waiting for Naify to finish queued work and exit'
+    if ($null -ne $old) { $old.WaitForExit() }
+    Write-UpdateLog 'Naify application process exited'
+    # .NET 기반 재검증 및 기존 파일 교체 이전의 무결성 확인.
+    $sha256 = [Security.Cryptography.SHA256]::Create()
     try {
-        $stream = [System.IO.File]::OpenRead($staged)
+        $stream = [IO.File]::OpenRead($staged)
         try {
             $hash = $sha256.ComputeHash($stream)
             $actual = [BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant()
@@ -238,17 +286,28 @@ try {
     if ($actual -ne $env:NAIFY_UPDATE_HASH) {
         throw 'Update integrity check failed'
     }
+    Write-UpdateLog 'Staged executable SHA-256 verified'
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    $retryLogged = $false
     while (-not $replaced) {
         try {
             [IO.File]::Replace($staged, $target, $backup)
             $replaced = $true
-        } catch [IO.IOException] {
-            if ([DateTime]::UtcNow -ge $deadline) { throw }
+        } catch {
+            $cause = $_.Exception
+            while ($null -ne $cause.InnerException) { $cause = $cause.InnerException }
+            if (($cause -isnot [IO.IOException] -and $cause -isnot [UnauthorizedAccessException]) -or [DateTime]::UtcNow -ge $deadline) { throw }
+            if (-not $retryLogged) {
+                Write-UpdateLog ('Executable locked; retrying | ' + $cause.GetType().Name)
+                $retryLogged = $true
+            }
             Start-Sleep -Milliseconds 250
         }
     }
+    Write-UpdateLog 'Executable replaced; previous executable backed up'
     $env:PYINSTALLER_RESET_ENVIRONMENT = '1'
     $newProcess = Start-Process -FilePath $target -WorkingDirectory ([IO.Path]::GetDirectoryName($target)) -PassThru -ErrorAction Stop
+    Write-UpdateLog ('Update installed | PID ' + $newProcess.Id)
 } catch {
     $message = $_.Exception.Message
     if ($replaced) {
@@ -259,16 +318,19 @@ try {
             $message += ' | Rollback failed; backup retained'
         }
     }
-    $message | Set-Content -LiteralPath $log -Encoding UTF8
+    Write-UpdateLog ('Update failed | ' + $message)
+    [Console]::Error.WriteLine($_.ToString())
     exit 1
 } finally {
+    if ($null -ne $old) { $old.Dispose() }
+    if (Test-Path -LiteralPath $ready) {
+        Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue
+    }
     if (Test-Path -LiteralPath $staged) {
         Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
     }
 }
-("Update installed | PID " + $newProcess.Id) | Set-Content -LiteralPath $log -Encoding UTF8
 """
-
 
 def replacement_command(plan: UpdatePlan, pid: int, log: Path) -> tuple[list[str], dict[str, str]]:
     """독립 교체 프로세스 명령 및 경로 환경 변수 구성."""
@@ -281,34 +343,76 @@ def replacement_command(plan: UpdatePlan, pid: int, log: Path) -> tuple[list[str
         "NAIFY_UPDATE_STAGED": str(plan.staged),
         "NAIFY_UPDATE_HASH": plan.sha256,
         "NAIFY_UPDATE_PID": str(pid),
-        "NAIFY_UPDATE_LOG": str(log)
+        "NAIFY_UPDATE_LOG": str(log),
+        "NAIFY_UPDATE_READY": str(plan.staged.with_suffix(".ready")),
+        "PYINSTALLER_RESET_ENVIRONMENT": "1"
     })
     command = (args, env)
 
     return command
 
 
-def launch_pending_update() -> None:
-    """서버 종료 이후 독립 프로세스에서 EXE 교체 및 재실행."""
-    global pending_update
-    plan = pending_update
-    if plan is None:
-        return
-    pending_update = None
+def start_update_helper(plan: UpdatePlan) -> None:
+    """교체 프로세스의 시작 확인 이후에만 안전 종료 허용.
+
+    Args:
+        plan: 다운로드 및 무결성 검증을 완료한 실행 파일 교체 계획.
+
+    Raises:
+        OSError: 교체 프로세스 실행 또는 시작 신호 확인 실패.
+    """
     log = DATA_DIR / "update.log"
+    ready = plan.staged.with_suffix(".ready")
+    process: subprocess.Popen | None = None
+    started = False
     try:
         args, env = replacement_command(plan, os.getpid(), log)
-        # PyInstaller DLL 탐색 경로의 외부 시스템 프로세스 상속 방지.
-        ctypes.windll.kernel32.SetDllDirectoryW(None)
-        subprocess.Popen(
-            args, env=env, cwd=plan.target.parent,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
-            close_fds=True
-        )
-    except (OSError, KeyError) as exc:
+        log_update("Starting PowerShell helper")
+        # 외부 시스템 프로세스 실행 동안 PyInstaller DLL 탐색 경로 초기화.
+        kernel = ctypes.windll.kernel32
+        if not kernel.SetDllDirectoryW(None):
+            raise ctypes.WinError()
         try:
-            log.write_text(f"Update helper failed | {type(exc).__name__}", encoding="utf-8")
-            plan.staged.unlink(missing_ok=True)
-        except OSError:
-            pass
+            with (DATA_DIR / "update-helper.log").open("wb") as diagnostics:
+                process = subprocess.Popen(
+                    args, env=env, cwd=plan.target.parent,
+                    stdin=subprocess.DEVNULL, stdout=diagnostics, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True
+                )
+        finally:
+            if getattr(sys, "frozen", False):
+                kernel.SetDllDirectoryW(str(RESOURCE_DIR))
+        log_update(f"Helper spawned | PID {process.pid}")
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                log_update(f"Helper exited before readiness | exit={process.returncode}")
+                raise OSError("Update helper exited before readiness")
+            try:
+                confirmed = ready.read_text(encoding="ascii") == "ready"
+            except (OSError, UnicodeError):
+                confirmed = False
+            if confirmed:
+                started = True
+                log_update("Helper ready; graceful shutdown permitted")
+                break
+            time.sleep(0.1)
+        if not started:
+            log_update("Helper readiness timeout")
+            raise OSError("Update helper readiness timeout")
+    except (OSError, KeyError, ValueError) as exc:
+        log_update(f"Helper launch failed | {describe_update_error(exc)}")
+        raise OSError("Update helper failed to start; see update.log and update-helper.log") from exc
+    finally:
+        if not started:
+            if process is not None and process.poll() is None:
+                try:
+                    process.terminate()
+                    process.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    log_update("Warning | helper termination not confirmed")
+            for path in (ready, plan.staged):
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    log_update("Warning | temporary file cleanup failed")

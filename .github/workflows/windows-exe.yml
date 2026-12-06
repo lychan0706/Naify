@@ -21,6 +21,10 @@ jobs:
         run: |
           @{ channel = "development"; commit = $env:GITHUB_SHA; number = [int]$env:GITHUB_RUN_NUMBER } | ConvertTo-Json -Compress | Set-Content build-info.json -Encoding utf8
       - run: python -m PyInstaller --onefile --windowed --add-data "web;web" --add-data "build-info.json;." --name Naify main.py
+      - name: Build isolated updater integration fixture
+        run: python -m PyInstaller --onefile --windowed --add-data "web;web" --add-data "build-info.json;." --runtime-hook tests/frozen_update_hook.py --name NaifyUpdaterFixture main.py
+      - name: Verify packaged EXE to EXE update
+        run: python tests/frozen_update_integration.py dist/NaifyUpdaterFixture.exe dist/Naify.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Naify-Windows-${{ github.sha }}
