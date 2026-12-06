@@ -4,7 +4,7 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Naify</title>
-        <link rel="stylesheet" href="/static/style.css?v=test-generation-1">
+        <link rel="stylesheet" href="/static/style.css?v=test-generation-2">
     </head>
     <body>
         <header class="page-header">
@@ -195,9 +195,25 @@
                                     <textarea id="test-char3" rows="2"></textarea>
                                 </details>
                             </div>
+                            <div class="test-url-example">
+                                <div class="test-url-heading">
+                                    <h3>생성 요청 예시</h3>
+                                    <button type="button" id="test-url-copy" class="secondary-button" disabled>복사</button>
+                                </div>
+                                <pre id="test-url-preview" aria-label="Markdown 이미지 요청 예시"></pre>
+                                <p class="muted" id="test-url-hint">첫 번째 슬롯에는 공통 장면, 다음 세 슬롯에는 캐릭터별 프롬프트를 넣어요.</p>
+                                <p class="muted">일반 이미지 요청의 예시예요. Base Prompt, Undesired Content와 생성 설정은 URL에 포함되지 않으며, 테스트 전용 설정은 이 탭에서만 적용돼요.</p>
+                                <p id="test-url-status" role="status"></p>
+                            </div>
                         </section>
                         <section class="settings-card aligned-fields test-generation-settings">
-                            <h2>이미지 생성 설정</h2>
+                            <h2 class="test-settings-heading">
+                                <button type="button" id="test-settings-toggle" aria-expanded="true" aria-controls="test-generation-fields">
+                                    <span>이미지 생성 설정</span>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                                </button>
+                            </h2>
+                            <p id="test-settings-summary" class="muted" hidden></p>
                             <div class="settings-fields" id="test-generation-fields">
                     <div>
                         <label for="test-model">생성 모델:</label>
@@ -245,7 +261,7 @@
                         <button type="button" id="test-generate" disabled>테스트 생성</button>
                         <p class="muted test-cost-hint">테스트 생성도 Anlas를 소모할 수 있어요.</p>
                     </div>
-                    <section class="settings-card test-result-card">
+                    <section class="settings-card test-result-card" id="test-result-card" tabindex="-1">
                         <h2>생성 결과</h2>
                         <div class="test-result-preview">
                             <img id="test-result-image" alt="테스트 생성 이미지" hidden>
@@ -335,6 +351,21 @@
                 </section>
             </div>
         </main>
+        <aside id="test-result-dock" class="test-result-dock" aria-label="테스트 생성 결과 미리보기" hidden>
+            <div class="test-dock-thumbnail">
+                <img id="test-dock-image" alt="최근 테스트 결과" hidden>
+                <svg id="test-dock-placeholder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            </div>
+            <div class="test-dock-body">
+                <strong>생성 결과</strong>
+                <span id="test-dock-status" role="status">생성 대기</span>
+                <div id="test-dock-progress" class="generation-queue-slot" role="progressbar" aria-label="테스트 생성 진행률" aria-valuemin="0" aria-valuemax="100" hidden>
+                    <div id="test-dock-fill" class="generation-queue-fill"></div>
+                    <span id="test-dock-elapsed" class="generation-queue-elapsed">대기 중</span>
+                </div>
+            </div>
+            <button type="button" id="test-dock-open" class="secondary-button">결과 보기</button>
+        </aside>
         <dialog id="image-dialog" class="image-dialog" aria-labelledby="image-dialog-title">
             <div class="image-dialog-heading">
                 <h2 id="image-dialog-title">이미지 상세</h2>
@@ -425,6 +456,7 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
                 <h3 id="tutorial-tips-title">Naify 활용 팁</h3>
                 <ul>
                     <li><strong>프리셋</strong>으로 다양한 설정을 저장하고 불러오세요!</li>
+                    <li><strong>테스트 생성</strong> 탭에서 새로운 그림체를 빠르게 테스트해 보세요!</li>
                     <li><strong>이미지 관리</strong> 탭에서 생성한 이미지들을 감상하고 관리하세요!</li>
                     <li>마음에 들지 않는 이미지는 <strong>재생성</strong>해 보세요!</li>
                     <li>여러 이미지 요청이 와도 Naify가 순서대로 처리해 줘요!</li>
@@ -453,6 +485,6 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
             <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
             <button type="button" id="save-button" disabled>설정 저장</button>
         </div>
-        <script src="/static/manager.js?v=test-generation-1" defer></script>
+        <script src="/static/manager.js?v=test-generation-2" defer></script>
     </body>
 </html>
