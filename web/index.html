@@ -267,10 +267,6 @@
                                     <img id="test-result-image" alt="테스트 생성 이미지" hidden>
                                     <p id="test-result-empty" class="muted">생성된 이미지가 여기에 표시돼요.</p>
                                 </div>
-                                <div id="test-progress" class="generation-queue-slot" role="progressbar" aria-label="테스트 생성 진행률" aria-valuemin="0" aria-valuemax="100" hidden>
-                                    <div id="test-progress-fill" class="generation-queue-fill"></div>
-                                    <span id="test-progress-elapsed" class="generation-queue-elapsed">대기 중</span>
-                                </div>
                                 <p id="test-generation-status" role="status" aria-live="polite"></p>
                                 <button type="button" id="test-generate" disabled>테스트 생성</button>
                             </section>
@@ -284,10 +280,11 @@
                                 <button type="button" id="test-cache-clear" class="danger-button cache-toolbar-icon" title="테스트 이미지 전체 삭제" aria-label="테스트 이미지 전체 삭제" disabled></button>
                             </div>
                         </div>
+                        <div class="aligned-fields"><div><label for="test_webp_quality">WebP 압축 품질(Q):</label> <input type="number" id="test_webp_quality" min="1" max="100" value="90"></div></div>
                         <p id="test-cache-status" role="status">테스트 이미지 목록을 확인하는 중...</p>
                         <div class="cache-meter" id="test-cache-meter" role="progressbar" aria-label="테스트 캐시 사용량" aria-valuemin="0" aria-valuemax="100"><div id="test-cache-meter-fill"></div></div>
                         <p id="test-cache-usage" class="muted"></p>
-                        <p class="muted">일반 이미지와 별도로 보관되며, 용량이 초과되면 오래된 이미지부터 삭제돼요.</p>
+                        <p class="muted">일반 이미지와 별도로 보관되며, 용량이 초과되면 즐겨찾기를 제외한 오래된 이미지부터 삭제돼요.</p>
                         <p id="test-cache-action-status" role="status" aria-live="polite"></p>
                         <div id="test-cache-gallery" class="cache-gallery test-cache-gallery"></div>
                         <button type="button" id="test-cache-more" class="secondary-button cache-load-more" hidden>더 보기</button>
@@ -465,7 +462,7 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
                 <div class="image-dialog-heading"><h2 id="action-dialog-title"></h2><button type="button" id="action-close" class="secondary-button icon-button" aria-label="닫기"></button></div>
                 <p id="action-description"></p>
                 <label id="action-name-field" for="action-name" hidden>프리셋 이름<input id="action-name" type="text" maxlength="128" autocomplete="off"></label>
-                <div class="action-dialog-buttons"><button type="button" id="action-cancel" class="secondary-button">취소</button><button id="action-confirm" type="submit">확인</button></div>
+                <div class="action-dialog-buttons"><button type="button" id="action-cancel" class="secondary-button">취소</button><button type="button" id="action-include-favorites" class="danger-button" hidden>즐겨찾기 포함 전체 삭제</button><button id="action-confirm" type="submit">확인</button></div>
             </form>
         </dialog>
         <div class="save-actions">

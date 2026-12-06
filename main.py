@@ -568,11 +568,32 @@ async def regenerate_cached_image(image_id: str, mode: str, request: Request) ->
     return response
 
 
+class CacheFavoriteInput(BaseModel):
+    """이미지 즐겨찾기 설정 요청."""
+
+    favorite: bool
+
+
+@app.put("/cache/image/{image_id}/favorite")
+@app.put("/test-cache/image/{image_id}/favorite")
+def update_cache_favorite(image_id: str, data: CacheFavoriteInput, request: Request) -> dict[str, bool]:
+    """Manager 요청에 따른 캐시 이미지 즐겨찾기 설정."""
+    verify_manager_request(request, "set-favorite")
+    validate_image_id(image_id)
+    test = request.url.path.startswith("/test-cache/")
+    exists = naify_cache.set_cache_favorite(image_id, data.favorite, test=test)
+    if not exists:
+        raise fastapi.HTTPException(status_code=404, detail="Cached image not found")
+    response = {"favorite": data.favorite}
+
+    return response
+
+
 @app.delete("/cache")
-def delete_all_cache(request: Request) -> dict[str, int]:
+def delete_all_cache(request: Request, include_favorites: bool = False) -> dict[str, int]:
     """Manager 요청에 따른 전체 캐시 삭제."""
     verify_manager_request(request, "clear-cache")
-    deleted_count = naify_cache.clear_cache()
+    deleted_count = naify_cache.clear_cache(include_favorites=include_favorites)
     response = {"deleted_count": deleted_count}
 
     return response
@@ -583,7 +604,11 @@ def delete_cached_image(image_id: str, request: Request) -> dict[str, bool]:
     """Manager 요청에 따른 개별 캐시 이미지 삭제."""
     verify_manager_request(request, "delete-image")
     validate_image_id(image_id)
-    if not naify_cache.delete_image_from_cache(image_id):
+    try:
+        deleted = naify_cache.delete_image_from_cache(image_id)
+    except naify_cache.FavoriteImageError as exc:
+        raise fastapi.HTTPException(status_code=409, detail="Favorite image is protected") from exc
+    if not deleted:
         raise fastapi.HTTPException(status_code=404, detail="Cached image not found")
 
     response = {"deleted": True}
@@ -672,7 +697,11 @@ def delete_test_cached_image(image_id: str, request: Request) -> dict[str, bool]
     """테스트 이미지 개별 삭제."""
     verify_manager_request(request, "delete-test-image")
     validate_image_id(image_id)
-    if not naify_cache.delete_image_from_cache(image_id, test=True):
+    try:
+        deleted = naify_cache.delete_image_from_cache(image_id, test=True)
+    except naify_cache.FavoriteImageError as exc:
+        raise fastapi.HTTPException(status_code=409, detail="Favorite image is protected") from exc
+    if not deleted:
         raise fastapi.HTTPException(status_code=404, detail="Cached image not found")
     response = {"deleted": True}
 
@@ -680,10 +709,10 @@ def delete_test_cached_image(image_id: str, request: Request) -> dict[str, bool]
 
 
 @app.delete("/test-cache")
-def clear_test_cached_images(request: Request) -> dict[str, int]:
+def clear_test_cached_images(request: Request, include_favorites: bool = False) -> dict[str, int]:
     """일반 캐시에 영향 없는 테스트 캐시 전체 삭제."""
     verify_manager_request(request, "clear-test-cache")
-    deleted_count = naify_cache.clear_cache(test=True)
+    deleted_count = naify_cache.clear_cache(test=True, include_favorites=include_favorites)
     response = {"deleted_count": deleted_count}
 
     return response

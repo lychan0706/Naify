@@ -18,6 +18,7 @@ class CacheImageInfo(TypedDict):
     path: str
     size: int
     modified_at: float
+    favorite: bool
 
 
 class CacheStatus(TypedDict):
@@ -71,7 +72,8 @@ def get_cache_status(*, test: bool = False) -> CacheStatus:
                 "id": image.stem,
                 "path": str(image.resolve()),
                 "size": image_stat.st_size,
-                "modified_at": image_stat.st_mtime
+                "modified_at": image_stat.st_mtime,
+                "favorite": image.with_suffix(".favorite").is_file()
             })
 
         images.sort(key=lambda image: image["modified_at"], reverse=True)
@@ -84,6 +86,25 @@ def get_cache_status(*, test: bool = False) -> CacheStatus:
     return cache_status
 
 
+def set_cache_favorite(image_id: str, favorite: bool, *, test: bool = False) -> bool:
+    """이미지별 즐겨찾기 표시의 원자적 저장 및 해제."""
+    with cache_lock:
+        image_path = (TEST_CACHE_DIR if test else CACHE_DIR) / f"{image_id}.webp"
+        exists = image_path.is_file()
+        if exists:
+            marker = image_path.with_suffix(".favorite")
+            if favorite:
+                write_bytes_atomically(marker, b"")
+            else:
+                marker.unlink(missing_ok=True)
+
+    return exists
+
+
+class FavoriteImageError(Exception):
+    """즐겨찾기 이미지의 개별 삭제 차단."""
+
+
 def delete_image_from_cache(image_id: str, *, test: bool = False) -> bool:
     """지정된 캐시 이미지 삭제 및 삭제 성공 여부 반환."""
     with cache_lock:
@@ -91,18 +112,24 @@ def delete_image_from_cache(image_id: str, *, test: bool = False) -> bool:
         deleted = image_path.is_file()
 
         if deleted:
+            if image_path.with_suffix(".favorite").is_file():
+                raise FavoriteImageError(image_id)
             image_path.unlink()
             print_log(image_id, "Test cache deleted" if test else "Cache deleted")
 
     return deleted
 
 
-def clear_cache(*, test: bool = False) -> int:
+def clear_cache(*, test: bool = False, include_favorites: bool = False) -> int:
     """전체 캐시 삭제 및 삭제된 이미지 수 반환."""
     with cache_lock:
         deleted_count = 0
         for image in (TEST_CACHE_DIR if test else CACHE_DIR).glob("*.webp"):
+            marker = image.with_suffix(".favorite")
+            if marker.is_file() and not include_favorites:
+                continue
             image.unlink()
+            marker.unlink(missing_ok=True)
             deleted_count += 1
 
         label = "Test cache" if test else "Cache"
@@ -122,6 +149,8 @@ def trim_cache(cache_config: CacheConfig, *, test: bool = False) -> None:
         max_size = TEST_CACHE_MAX_SIZE if test else cache_config.max_cache_size
         while cache_size > max_size and cache_images:
             image, stat = cache_images.pop()
+            if image.with_suffix(".favorite").is_file():
+                continue
             image.unlink()
             cache_size -= stat.st_size
             deleted_count += 1

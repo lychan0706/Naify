@@ -277,9 +277,10 @@ def process_generation_request(
         metadata = make_regeneration_metadata(
             request.prompt, request.char1, request.char2, request.char3, config
         )
+        quality = config.cache.test_webp_quality if is_test else config.cache.webp_quality
         try:
             image_bytes = optimize_image(
-                image_bytes, quality=config.cache.webp_quality, metadata=metadata
+                image_bytes, quality=quality, metadata=metadata
             )
         except InvalidWebPError as exc:
             raise HTTPException(status_code=502, detail="Invalid NovelAI WebP image") from exc
@@ -324,7 +325,7 @@ def process_generation_request(
             image_id,
             f"Generated | {elapsed:.2f}s | "
             f"{original_size / 1024:.0f} -> {len(image_bytes) / 1024:.0f} KiB "
-            f"| Q{config.cache.webp_quality}"
+            f"| Q{quality}"
         )
     finally:
         with queue_state_lock:

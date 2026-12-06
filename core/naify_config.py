@@ -113,6 +113,13 @@ class CacheConfig(BaseModel):
     )
 
 
+    test_webp_quality: int = Field(
+        default=90,
+        ge=1,
+        le=100
+    )
+
+
 class NaifyConfig(BaseModel):
     """현재 이미지 생성, 프롬프트 및 캐시 설정."""
     generation: GenerationConfig = Field(default_factory=GenerationConfig)
