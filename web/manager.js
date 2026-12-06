@@ -982,8 +982,9 @@ async function deleteCachedImage(image) {
         regeneratedImageVersions.delete(imageId);
         renderVisibleCache();
         const refreshed = await loadCacheGallery();
-        showTemporaryStatus(status, refreshed === false
-            ? "이미지 삭제 완료 · 목록 갱신 실패" : "이미지를 삭제했습니다.");
+        if (refreshed === false) {
+            showTemporaryStatus(status, "이미지 삭제 완료 · 목록 갱신 실패");
+        }
     } catch (error) {
         await loadCacheGallery();
         const message = "삭제 결과 확인 실패: " + error.message;

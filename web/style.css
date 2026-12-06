@@ -772,7 +772,6 @@ button:disabled:hover { transform: none; }
 }
 
 /* 13. 캐시 탭 및 고밀도 썸네일 조작 영역. */
-#panel-cache { animation: none; }
 #panel-cache .cache-settings-panel { margin: 0 0 16px; }
 #panel-cache .cache-gallery-panel { margin-top: 0; }
 .cache-action-legend { display: flex; flex-wrap: wrap; gap: 5px 12px; }
