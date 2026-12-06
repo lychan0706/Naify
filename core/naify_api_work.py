@@ -1,5 +1,6 @@
 """NovelAI 인증 및 이미지 생성 API 통신."""
 
+import asyncio
 import base64
 import binascii
 import io
@@ -20,6 +21,9 @@ NAI_API_URL: Final[str] = "https://image.novelai.net/ai/generate-image"
 NAI_STREAM_URL: Final[str] = "https://image.novelai.net/ai/generate-image-stream"
 NAI_SUBSCRIPTION_URL: Final[str] = "https://image.novelai.net/user/subscription"
 MAX_PREVIEW_BYTES: Final[int] = 4 * 1024 * 1024
+MAX_FINAL_BYTES: Final[int] = 32 * 1024 * 1024
+MAX_EVENT_CHARS: Final[int] = (MAX_FINAL_BYTES + 2) // 3 * 4 + 65536
+GENERATION_TIMEOUT: Final[float] = 60.0
 ApiKeyStatus = Literal["valid", "invalid", "unavailable", "missing"]
 
 
@@ -201,6 +205,7 @@ def iter_generation_events(lines: Iterable[str]) -> Iterator[tuple[str, dict[str
     """NovelAI SSE 스트림의 이벤트 이름 및 JSON 데이터 파싱."""
     event_name = ""
     data_lines: list[str] = []
+    data_chars = 0
 
     def parse_event() -> tuple[str, dict[str, Any]] | None:
         """누적된 SSE 데이터의 단일 이벤트 변환."""
@@ -227,11 +232,15 @@ def iter_generation_events(lines: Iterable[str]) -> Iterator[tuple[str, dict[str
             parsed = parse_event()
             if parsed is not None:
                 yield parsed
-            event_name, data_lines = "", []
+            event_name, data_lines, data_chars = "", [], 0
         elif line.startswith("event:"):
             event_name = line[6:].strip()
         elif line.startswith("data:"):
-            data_lines.append(line[5:].lstrip(" "))
+            data = line[5:].lstrip(" ")
+            data_chars += len(data)
+            if data_chars > MAX_EVENT_CHARS:
+                raise fastapi.HTTPException(status_code=502, detail="NovelAI stream event exceeds size limit")
+            data_lines.append(data)
 
     parsed = parse_event()
     if parsed is not None:
@@ -260,7 +269,46 @@ def decode_generation_preview(encoded: Any) -> tuple[bytes, str] | None:
     return preview
 
 
+async def iter_async_generation_events(lines):
+    """비동기 SSE 수신 및 이벤트 크기 제한."""
+    block = []
+    size = 0
+    async for line in lines:
+        if not line.strip():
+            if any(item.startswith("data:") and item[5:].strip() == "[DONE]" for item in block):
+                return
+            for event in iter_generation_events(block):
+                yield event
+            block = []
+            size = 0
+        else:
+            size += len(line)
+            if size > MAX_EVENT_CHARS:
+                raise fastapi.HTTPException(status_code=502, detail="NovelAI stream event exceeds size limit")
+            block.append(line)
+    for event in iter_generation_events(block):
+        yield event
+
+
 def generate_image_stream(
+    image_id: str, naify_secrets: NaifySecrets, naify_config: NaifyConfig,
+    prompt: str, char1: str = "", char2: str = "", char3: str = "",
+    on_progress: Callable[[int], None] | None = None,
+    on_preview: Callable[[bytes, str], None] | None = None
+) -> bytes:
+    """Worker에서 60초 전체 제한의 비동기 생성 스트림 실행."""
+    try:
+        image_bytes = asyncio.run(_generate_image_stream(
+            image_id, naify_secrets, naify_config, prompt, char1, char2, char3,
+            on_progress, on_preview
+        ))
+    except TimeoutError as exc:
+        print_log(image_id, "NovelAI generation deadline exceeded")
+        raise fastapi.HTTPException(status_code=504, detail="NovelAI generation timed out") from exc
+    return image_bytes
+
+
+async def _generate_image_stream(
     image_id: str, naify_secrets: NaifySecrets, naify_config: NaifyConfig,
     prompt: str, char1: str = "", char2: str = "", char3: str = "",
     on_progress: Callable[[int], None] | None = None,
@@ -293,14 +341,14 @@ def generate_image_stream(
     last_progress = -1
 
     try:
-        with httpx.stream(
+        async with asyncio.timeout(GENERATION_TIMEOUT), httpx.AsyncClient() as client, client.stream(
             "POST", NAI_STREAM_URL,
             headers={"Authorization": f"Bearer {naify_secrets.nai_api_key}"},
-            json=payload, timeout=120.0
+            json=payload, timeout=GENERATION_TIMEOUT
         ) as response:
             verify_generation_response(image_id, response)
 
-            for event_type, event in iter_generation_events(response.iter_lines()):
+            async for event_type, event in iter_async_generation_events(response.aiter_lines()):
                 if event_type == "error":
                     print_log(image_id, "NovelAI stream error")
                     raise fastapi.HTTPException(status_code=502, detail="NovelAI image stream failed")
@@ -325,14 +373,14 @@ def generate_image_stream(
 
                 elif event_type == "final":
                     encoded = event.get("image")
-                    if not isinstance(encoded, str):
-                        raise fastapi.HTTPException(status_code=502, detail="NovelAI final image missing")
+                    if not isinstance(encoded, str) or len(encoded) > (MAX_FINAL_BYTES + 2) // 3 * 4:
+                        raise fastapi.HTTPException(status_code=502, detail="NovelAI final image missing or too large")
                     try:
                         final_image = base64.b64decode(encoded, validate=True)
                     except (binascii.Error, ValueError) as exc:
                         raise fastapi.HTTPException(status_code=502, detail="Invalid NovelAI final image") from exc
 
-                    if not is_webp(final_image):
+                    if len(final_image) > MAX_FINAL_BYTES or not is_webp(final_image):
                         raise fastapi.HTTPException(status_code=502, detail="Invalid NovelAI image response")
 
                     # 최종 이미지 수신 이후 불필요한 스트림 대기 방지.

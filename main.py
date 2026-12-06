@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import os
+import ctypes
 import re
 import sys
 import threading
@@ -17,7 +19,7 @@ from hashlib import sha256
 import fastapi
 import httpx
 from fastapi import Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -30,7 +32,7 @@ from core.naify_config import (
 )
 from core.naify_file_io import storage_http_error
 from core.naify_logger import print_log, wait_for_logs
-from core.naify_paths import WEB_DIR, ensure_data_dirs
+from core.naify_paths import DATA_DIR, WEB_DIR, ensure_data_dirs
 from core.naify_regeneration import read_regeneration_metadata
 from core.naify_server import MANAGER_ORIGIN, begin_shutdown, open_manager, run_server, watch_manager
 
@@ -209,6 +211,8 @@ async def home(request: Request) -> fastapi.Response:
     """Manager 반환 또는 단축 URL 이미지 요청 처리."""
     query = request.scope.get("query_string", b"")
     if not query:
+        if request.headers.get("host") != "127.0.0.1:8000":
+            return RedirectResponse(MANAGER_ORIGIN + "/", status_code=307)
         response = FileResponse(WEB_DIR / "index.html")
         return response
 
@@ -223,6 +227,18 @@ async def home(request: Request) -> fastapi.Response:
     prompt, char1, char2, char3 = prompts
     response = await get_image(prompt, char1, char2, char3)
 
+    return response
+
+
+@app.get("/server/status")
+def get_server_status() -> dict[str, Any]:
+    """현재 이미지 요청 포트 및 바인딩 오류 정보 반환."""
+    compact = getattr(app.state, "compact_available", False)
+    response = {
+        "compact_available": compact,
+        "compact_error": getattr(app.state, "compact_error", None),
+        "image_origin": "http://127.0.0.1" if compact else MANAGER_ORIGIN
+    }
     return response
 
 
@@ -284,6 +300,7 @@ def get_config() -> NaifyConfig:
 @app.put("/config")
 def update_config(config: NaifyConfig, request: Request) -> None:
     """해상도 보정 및 활성 프리셋의 설정 저장."""
+    verify_manager_request(request)
     preferred = request.headers.get("x-naify-resolution-priority", "height")
     config.generation.fit_resolution("width" if preferred == "width" else "height")
     with config_lock:
@@ -332,7 +349,7 @@ class PresetName(BaseModel):
 def check_preset_name(name: str) -> str:
     """프리셋 이름의 공백 정리 및 길이 검증."""
     normalized_name = name.strip()
-    if not normalized_name or len(normalized_name) > 60 or any(c in normalized_name for c in "\r\n\t"):
+    if not normalized_name or len(normalized_name) > 60 or any(ord(c) < 32 or c in "/\\" for c in normalized_name) or normalized_name in (".", ".."):
         raise fastapi.HTTPException(status_code=400, detail="Invalid preset name")
 
     return normalized_name
@@ -362,6 +379,7 @@ def create_preset(data: PresetName, request: Request) -> dict[str, str]:
     return response
 
 
+@app.put("/presets")
 @app.put("/presets/{name}")
 def rename_preset(name: str, data: PresetName, request: Request) -> dict[str, str]:
     """프리셋 순서와 활성 상태를 보존하는 이름 변경."""
@@ -382,6 +400,7 @@ def rename_preset(name: str, data: PresetName, request: Request) -> dict[str, st
     return response
 
 
+@app.delete("/presets")
 @app.delete("/presets/{name}")
 def delete_preset(name: str, request: Request) -> dict[str, str]:
     """마지막 프리셋을 보존하는 프리셋 삭제."""
@@ -401,6 +420,7 @@ def delete_preset(name: str, request: Request) -> dict[str, str]:
     return response
 
 
+@app.post("/presets/activate")
 @app.post("/presets/{name}/activate")
 def activate_preset(name: str, request: Request) -> dict[str, str]:
     """지정된 프리셋 활성화."""
@@ -854,6 +874,18 @@ def run() -> None:
     """Naify 서버 실행 및 업데이트 종료 단계 기록."""
     try:
         run_server(app)
+        if not getattr(app.state.uvicorn_server, "started", False):
+            raise RuntimeError("Naify server startup failed")
+    except (Exception, SystemExit) as exc:
+        message = f"Naify startup failed | {type(exc).__name__} | {getattr(exc, 'errno', '')}"
+        try:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            (DATA_DIR / "startup-error.log").write_text(message, encoding="utf-8")
+        except OSError:
+            pass
+        if os.name == "nt" and getattr(sys, "frozen", False) and not os.environ.get("CI") and not os.environ.get("NAIFY_UPDATE_STARTUP_READY"):
+            ctypes.windll.user32.MessageBoxW(None, "Naify를 시작하지 못했습니다. 8000번 포트 점유, 설정 파일 및 데이터 폴더 권한을 확인해 주세요. startup-error.log를 참고하세요.", "Naify", 0x10)
+        raise
     finally:
         if naify_updater.pending_update is not None:
             naify_updater.log_update("Server stopped; exiting application process")

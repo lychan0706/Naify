@@ -3,7 +3,8 @@
 import base64
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
+from test_stream_progress import mock_client_stream
 
 from fastapi.testclient import TestClient
 
@@ -26,8 +27,9 @@ class GenerationPreviewTests(unittest.TestCase):
             "event: final", "data: " + json.dumps({"image": base64.b64encode(WEBP).decode("ascii")}), ""
         ])
         previews = []
-        with patch.object(naify_api_work.httpx, "stream") as stream:
-            stream.return_value.__enter__.return_value = response
+        with patch.object(naify_api_work.httpx, "AsyncClient") as client:
+            stream = MagicMock()
+            client.return_value = mock_client_stream(response, stream)
             result = naify_api_work.generate_image_stream(
                 "id", NaifySecrets(), NaifyConfig(), "scene",
                 on_preview=lambda data, kind: previews.append((data, kind))

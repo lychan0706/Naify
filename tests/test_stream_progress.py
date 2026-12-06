@@ -15,6 +15,21 @@ from core import naify_api_work, naify_config
 WEBP = b"RIFF\x04\x00\x00\x00WEBP"
 
 
+async def async_lines(response):
+    for line in response.iter_lines():
+        yield line
+
+
+def mock_client_stream(response, stream):
+    """동기 테스트 응답을 비동기 HTTPX 스트림으로 연결."""
+    from unittest.mock import MagicMock
+    response.aiter_lines = lambda: async_lines(response)
+    stream.return_value.__aenter__.return_value = response
+    client = MagicMock()
+    client.__aenter__.return_value.stream = stream
+    return client
+
+
 class StreamProgressTests(unittest.TestCase):
     def test_sse_parser_handles_split_event_and_trailing_event(self) -> None:
         lines = [
@@ -39,10 +54,10 @@ class StreamProgressTests(unittest.TestCase):
         response = Mock(status_code=200)
         response.iter_lines.return_value = iter(lines)
         stream = MagicMock()
-        stream.return_value.__enter__.return_value = response
+        client = mock_client_stream(response, stream)
 
         progress = []
-        with patch.object(naify_api_work.httpx, "stream", stream):
+        with patch.object(naify_api_work.httpx, "AsyncClient", return_value=client):
             image = naify_api_work.generate_image_stream(
                 "image-id", naify_config.NaifySecrets(),
                 naify_config.NaifyConfig(), "scene", "girl",
@@ -64,8 +79,9 @@ class StreamProgressTests(unittest.TestCase):
 
         response = Mock(status_code=200)
         response.iter_lines.return_value = lines()
-        with patch.object(naify_api_work.httpx, "stream") as stream:
-            stream.return_value.__enter__.return_value = response
+        with patch.object(naify_api_work.httpx, "AsyncClient") as client:
+            stream = MagicMock()
+            client.return_value = mock_client_stream(response, stream)
             result = naify_api_work.generate_image_stream(
                 "id", naify_config.NaifySecrets(), naify_config.NaifyConfig(), "scene"
             )
@@ -85,8 +101,9 @@ class StreamProgressTests(unittest.TestCase):
         response.iter_lines.return_value = iter([
             "event: intermediate", 'data: {"step_ix": 1, "steps": 2}', ""
         ])
-        with patch.object(naify_api_work.httpx, "stream") as stream:
-            stream.return_value.__enter__.return_value = response
+        with patch.object(naify_api_work.httpx, "AsyncClient") as client:
+            stream = MagicMock()
+            client.return_value = mock_client_stream(response, stream)
             with self.assertRaises(HTTPException) as caught:
                 naify_api_work.generate_image_stream(
                     "id", naify_config.NaifySecrets(),
@@ -94,11 +111,27 @@ class StreamProgressTests(unittest.TestCase):
                 )
         self.assertEqual(caught.exception.status_code, 502)
 
+    def test_total_generation_deadline(self) -> None:
+        import asyncio
+        response = Mock(status_code=200)
+        async def stalled():
+            await asyncio.sleep(1)
+            yield ""
+        stream = MagicMock()
+        client = mock_client_stream(response, stream)
+        response.aiter_lines = stalled
+        with patch.object(naify_api_work.httpx, "AsyncClient", return_value=client), \
+                patch.object(naify_api_work, "GENERATION_TIMEOUT", 0.01):
+            with self.assertRaises(HTTPException) as caught:
+                naify_api_work.generate_image_stream("id", naify_config.NaifySecrets(), naify_config.NaifyConfig(), "scene")
+        self.assertEqual(caught.exception.status_code, 504)
+
     def test_stream_rejects_rate_limit_without_retry(self) -> None:
         response = Mock(status_code=429, text='{"message":"locked"}')
         response.json.return_value = {"message": "locked"}
-        with patch.object(naify_api_work.httpx, "stream") as stream:
-            stream.return_value.__enter__.return_value = response
+        with patch.object(naify_api_work.httpx, "AsyncClient") as client:
+            stream = MagicMock()
+            client.return_value = mock_client_stream(response, stream)
             with self.assertRaises(HTTPException) as caught:
                 naify_api_work.generate_image_stream(
                     "id", naify_config.NaifySecrets(),

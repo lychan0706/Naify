@@ -76,7 +76,7 @@ def run(source: Path, destination: Path) -> None:
                 response.raise_for_status()
                 assert response.json()["available"] is True, response.text
                 initial["generation"]["steps"] = 31
-                response = client.put(ORIGIN + "/config", json=initial)
+                response = client.put(ORIGIN + "/config", json=initial, headers={"Origin": ORIGIN})
                 response.raise_for_status()
                 response = client.post(ORIGIN + "/update/install", headers=HEADERS, timeout=60)
                 response.raise_for_status()

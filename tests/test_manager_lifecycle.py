@@ -96,6 +96,7 @@ class ServerShutdownTests(unittest.TestCase):
             naify_server.run_server(app)
 
         server.return_value.run.assert_called_once_with(sockets=[legacy_socket])
+        self.assertFalse(app.state.compact_available)
 
 
 class TerminalSignalTests(unittest.IsolatedAsyncioTestCase):

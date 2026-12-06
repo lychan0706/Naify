@@ -147,9 +147,10 @@ def trim_cache(cache_config: CacheConfig, *, test: bool = False) -> None:
         deleted_count = 0
 
         max_size = TEST_CACHE_MAX_SIZE if test else cache_config.max_cache_size
+        newest = cache_images[0][0] if cache_images else None
         while cache_size > max_size and cache_images:
             image, stat = cache_images.pop()
-            if image.with_suffix(".favorite").is_file():
+            if image.with_suffix(".favorite").is_file() or image == newest:
                 continue
             image.unlink()
             cache_size -= stat.st_size

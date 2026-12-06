@@ -143,7 +143,7 @@ class StorageFailureTests(unittest.TestCase):
 
         with patch.object(main, "save_config_store") as save, \
                 patch.object(naify_cache, "trim_cache", side_effect=PermissionError("denied")):
-            main.update_config(config, SimpleNamespace(headers={}))
+            main.update_config(config, SimpleNamespace(headers={"origin": "http://127.0.0.1:8000"}))
 
         save.assert_called_once()
         self.assertEqual(main.naify_config.generation.steps, 33)

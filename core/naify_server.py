@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from pathlib import Path
 import signal
 import socket
 import threading
@@ -22,6 +23,7 @@ COMPACT_PORT = 80
 MANAGER_ORIGIN = f"http://{MANAGER_HOST}:{MANAGER_PORT}"
 MANAGER_DISCONNECT_GRACE = 1.0
 MANAGER_WATCH_INTERVAL = 0.5
+COMPACT_RETRY_INTERVAL = 3.0
 
 
 def open_manager() -> None:
@@ -97,6 +99,8 @@ class NaifyServer(uvicorn.Server):
         self.app = app
         self.shutdown_signal: int | None = None
         self.shutdown_signal_handled = False
+        self.compact_retry_at = 0.0
+        self.startup_ready_written = False
 
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
         """최초 종료 신호 기록 및 반복 Ctrl+C의 즉시 종료."""
@@ -110,6 +114,39 @@ class NaifyServer(uvicorn.Server):
         if self.shutdown_signal is None:
             self.shutdown_signal = sig
 
+    async def retry_compact_port(self) -> None:
+        """실행 중 80번 포트 복구 및 기존 ASGI 수명주기 공유."""
+        if self.app.state.compact_available or self.app.state.shutting_down:
+            return
+        now = time.monotonic()
+        if now < self.compact_retry_at:
+            return
+        self.compact_retry_at = now + COMPACT_RETRY_INTERVAL
+        compact_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                compact_socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            compact_socket.bind((MANAGER_HOST, COMPACT_PORT))
+            def protocol_factory():
+                return self.config.http_protocol_class(
+                    config=self.config, server_state=self.server_state,
+                    app_state=self.lifespan.state
+                )
+            server = await asyncio.get_running_loop().create_server(
+                protocol_factory, sock=compact_socket, backlog=self.config.backlog
+            )
+        except OSError as exc:
+            compact_socket.close()
+            self.app.state.compact_error = getattr(exc, "winerror", None) or exc.errno
+            return
+        except BaseException:
+            compact_socket.close()
+            raise
+        self.servers.append(server)
+        self.app.state.compact_available = True
+        self.app.state.compact_error = None
+        print_log(content="Port 80 recovered")
+
     async def on_tick(self, counter: int) -> bool:
         """서버 초기화 이후 이벤트 루프에서 안전 종료 요청 처리."""
         if self.shutdown_signal is not None and not self.shutdown_signal_handled:
@@ -121,6 +158,14 @@ class NaifyServer(uvicorn.Server):
 
             # 신호 처리기 내부의 잠금 접근 방지 및 기존 종료 경로 재사용.
             begin_shutdown(self.app, reason)
+
+        if getattr(self, "started", False) and not self.app.state.shutting_down and self.shutdown_signal is None:
+            await self.retry_compact_port()
+            ready_path = os.environ.get("NAIFY_UPDATE_STARTUP_READY")
+            if ready_path and not self.startup_ready_written:
+                Path(ready_path).write_text("ready", encoding="ascii")
+                self.startup_ready_written = True
+                os.environ.pop("NAIFY_UPDATE_STARTUP_READY", None)
 
         should_exit = await super().on_tick(counter)
 
@@ -139,6 +184,8 @@ def run_server(app: fastapi.FastAPI) -> None:
     )
     uvicorn_server = NaifyServer(uvicorn_config, app)
     app.state.uvicorn_server = uvicorn_server
+    app.state.compact_available = False
+    app.state.compact_error = None
 
     with ExitStack() as stack:
         legacy_socket = uvicorn_config.bind_socket()
@@ -153,7 +200,9 @@ def run_server(app: fastapi.FastAPI) -> None:
                 compact_socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             compact_socket.bind((MANAGER_HOST, COMPACT_PORT))
             sockets.append(compact_socket)
+            app.state.compact_available = True
         except OSError as exc:
+            app.state.compact_error = getattr(exc, "winerror", None) or exc.errno
             print_log(content=f"Port 80 unavailable | using 8000 | {exc}")
 
         # 두 포트의 Worker, 대기열, 캐시 및 수명주기 공유.
