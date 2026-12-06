@@ -2042,7 +2042,9 @@ const TEST_SCENE_IDS = ["prompt", "char1", "char2", "char3"];
 const TEST_PAGE_SIZE = 48;
 let testInitialized = false;
 let testDimension = "height";
-let testRequestToken = null;
+const testRequests = new Map();
+let testRequestSequence = 0;
+let testDisplayedSequence = 0;
 let testPreviewRevision = 0;
 let testResultUrl = null;
 let testCacheVersion = 0;
@@ -2097,7 +2099,9 @@ function syncTestResultPlacement() {
 /** 테스트 입력 초기값과 조작 가능 상태 동기화. */
 function syncTestControls() {
     const connected = queueConnected && !updateRestarting;
-    getInput("test-generate").disabled = !connected || !testInitialized || testRequestToken !== null;
+    const generate = getInput("test-generate");
+    generate.disabled = !connected || !testInitialized;
+    generate.textContent = testRequests.size > 0 ? "테스트 생성 추가" : "테스트 생성";
     getInput("test-load-saved").disabled = !savedFields || !settingsReady || settingsBusy;
     getInput("test-cache-refresh").disabled = !connected || testCacheBusy;
     getInput("test-cache-clear").disabled = !connected || testCacheBusy || testCacheImages.length === 0;
@@ -2173,18 +2177,20 @@ async function loadTestPreview(revision, token) {
         });
         if (!response.ok) return;
         const blob = await response.blob();
-        if (testRequestToken === token && testPreviewRevision === revision &&
-            queueConnected && queueState.active?.test_token === token) setTestResult(blob);
+        const sequence = testRequests.get(token);
+        if (sequence !== undefined && sequence === testDisplayedSequence &&
+            testPreviewRevision === revision && queueConnected &&
+            queueState.active?.test_token === token) setTestResult(blob);
     } catch (error) {
         // 중간 프리뷰 오류와 최종 생성 결과의 분리.
     }
 }
 
-/** 공유 대기열에서 현재 테스트 요청의 생성 단계 표시. */
+/** 공유 대기열에서 이 화면의 활성 테스트 요청 표시. */
 function syncTestProgress() {
-    if (testRequestToken === null) return;
     const progress = getInput("test-progress");
-    const active = queueConnected && queueState.active?.test_token === testRequestToken ? queueState.active : null;
+    progress.hidden = testRequests.size === 0;
+    const active = queueConnected && testRequests.has(queueState.active?.test_token) ? queueState.active : null;
     progress.classList.toggle("running", active !== null);
     if (active === null) {
         getInput("test-progress-elapsed").textContent = queueConnected ? "대기 중" : "상태 확인 중";
@@ -2192,11 +2198,17 @@ function syncTestProgress() {
         getInput("test-progress-fill").style.width = "0%";
         return;
     }
+    const sequence = testRequests.get(active.test_token);
+    if (sequence > testDisplayedSequence) {
+        testDisplayedSequence = sequence;
+        testPreviewRevision = 0;
+        setTestResult(null);
+    }
     progress.setAttribute("aria-valuenow", String(active.progress));
     getInput("test-progress-fill").style.width = active.progress + "%";
-    if (active.preview_revision > 0 && active.preview_revision !== testPreviewRevision) {
+    if (sequence === testDisplayedSequence && active.preview_revision > 0 && active.preview_revision !== testPreviewRevision) {
         testPreviewRevision = active.preview_revision;
-        loadTestPreview(testPreviewRevision, testRequestToken);
+        loadTestPreview(testPreviewRevision, active.test_token);
     }
     updateTestElapsed();
 }
@@ -2204,13 +2216,13 @@ function syncTestProgress() {
 /** 기존 대기열과 동일한 경과 시간 표시. */
 function updateTestElapsed() {
     const active = queueState.active;
-    if (testRequestToken === null || !queueConnected || active?.test_token !== testRequestToken || document.hidden) return;
+    if (!queueConnected || !testRequests.has(active?.test_token) || document.hidden) return;
     const elapsed = Math.max(0, Date.now() / 1000 - active.started_at);
     const label = elapsed.toFixed(2) + "sec";
     getInput("test-progress-elapsed").textContent = label;
 }
 
-/** 임시 입력으로 강제 신규 생성 요청 및 최종 이미지 표시. */
+/** 임시 입력 스냅샷으로 신규 생성 요청 등록 및 순차 결과 표시. */
 async function generateTestImage() {
     if (getInput("test-generate").disabled) return;
     const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
@@ -2223,11 +2235,9 @@ async function generateTestImage() {
         setStatus(status, "잘못된 숫자 입력값을 확인하세요.", "error");
         return;
     }
-    testRequestToken = token;
-    testPreviewRevision = 0;
-    setTestResult(null);
-    getInput("test-progress").hidden = false;
-    setStatus(status, "생성 요청 등록 중...");
+    const sequence = ++testRequestSequence;
+    testRequests.set(token, sequence);
+    setStatus(status, "");
     syncTestControls();
     syncTestProgress();
     try {
@@ -2240,17 +2250,17 @@ async function generateTestImage() {
         });
         if (!response.ok) throw new Error(await getResponseError(response));
         const blob = await response.blob();
-        testRequestToken = null;
-        setTestResult(blob);
-        setStatus(status, "");
+        // 다음 작업의 중간 프리뷰를 이전 작업의 지연 응답으로 덮어쓰는 상황 방지.
+        if (sequence >= testDisplayedSequence) {
+            testDisplayedSequence = sequence;
+            setTestResult(blob);
+        }
     } catch (error) {
-        setTestResult(null);
         setStatus(status, "테스트 생성 실패: " + error.message, "error");
     } finally {
-        testRequestToken = null;
-        getInput("test-progress").hidden = true;
-        getInput("test-progress").classList.remove("running");
+        testRequests.delete(token);
         syncTestControls();
+        syncTestProgress();
         if (currentTab === "test") loadTestCache();
     }
 }

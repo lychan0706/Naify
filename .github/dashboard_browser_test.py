@@ -308,7 +308,10 @@ def run() -> None:
         expect(page.locator("#test-url-preview")).to_have_text("![](http://127.0.0.1/?snow+scene;blue+hair)")
         page.locator("#test-steps").fill("33")
         page.locator("#test-generate").click()
-        page.wait_for_function("() => document.querySelector('#test-generate').disabled")
+        expect(page.locator("#test-generate")).to_have_text("테스트 생성 추가")
+        expect(page.locator("#test-generate")).to_be_enabled()
+        assert page.locator(".test-prompt-heading #test-load-saved").count() == 1
+        assert page.locator(".test-intro").count() == 0
         for _ in range(20):
             if pending_test_routes:
                 break
@@ -321,9 +324,25 @@ def run() -> None:
                        started_at:Date.now()/1000,progress:64,preview_revision:7},waiting:[],count:0,cache_revision:0})""", payload["token"])
         expect(page.locator("#test-progress")).to_have_attribute("aria-valuenow", "64")
         expect(page.locator("#test-result-image")).to_be_visible()
+        first_preview = page.locator("#test-result-image").get_attribute("src")
+        page.locator("#test-steps").fill("35")
+        page.locator("#test-prompt").fill("second scene")
+        page.locator("#test-generate").click()
+        for _ in range(20):
+            if len(pending_test_routes) == 2:
+                break
+            page.wait_for_timeout(50)
+        assert len(test_payloads) == 2
+        second = test_payloads[1]
+        assert second["token"] != payload["token"] and second["generation"]["steps"] == 35
+        assert second["prompt"] == "second scene" and payload["prompt"] == "snow scene"
+        expect(page.locator("#test-result-image")).to_have_attribute("src", first_preview)
+        page.evaluate("""token => mockStreams[0].emitQueue({active:{id:'f'.repeat(64),test_token:token,
+                       started_at:Date.now()/1000,progress:64,preview_revision:7},waiting:['g'.repeat(64)],count:1,cache_revision:0})""", payload["token"])
+        expect(page.locator("#overview-waiting")).to_have_text("1")
         page.set_viewport_size({"width": 320, "height": 720})
         expect(page.locator("#test-settings-toggle")).to_have_attribute("aria-expanded", "false")
-        expect(page.locator("#test-settings-summary")).to_contain_text("33 steps")
+        expect(page.locator("#test-settings-summary")).to_contain_text("35 steps")
         expect(page.locator("#test-result-pinned #test-result-card")).to_be_visible()
         expect(page.locator("#test-result-image")).to_be_visible()
         expect(page.locator("#test-progress")).to_have_attribute("aria-valuenow", "64")
@@ -335,7 +354,9 @@ def run() -> None:
         }""")
         before = page.evaluate("() => ['.page-header','.dashboard-tabs','#test-result-card'].map(s => document.querySelector(s).getBoundingClientRect().top)")
         page.locator("#dashboard-content").evaluate("el => el.scrollTop = el.scrollHeight")
-        assert page.locator("#dashboard-content").evaluate("el => el.scrollTop > 0 && el.clientHeight > 80")
+        page.wait_for_function("document.querySelector('#dashboard-content').scrollTop > 0")
+        dimensions = page.locator("#dashboard-content").evaluate("el => ({height:el.clientHeight,scroll:el.scrollTop,full:el.scrollHeight})")
+        assert dimensions["height"] > 80, dimensions
         after = page.evaluate("() => ['.page-header','.dashboard-tabs','#test-result-card'].map(s => document.querySelector(s).getBoundingClientRect().top)")
         assert before == after, (before, after)
         page.locator("#tab-cache").click()
@@ -345,18 +366,29 @@ def run() -> None:
         page.locator("#tab-test").click()
         image_id = "f"*64
         test_images.append({"id": image_id, "size": 2048, "modified_at": 1, "metadata": payload})
-        pending_test_routes.pop().fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="blue"/></svg>')
-        page.evaluate("mockStreams[0].emitQueue({active:null,waiting:[],count:0,cache_revision:1})")
-        expect(page.locator("#test-generation-status")).to_have_text("")
-        expect(page.locator("#test-generate")).to_be_enabled()
+        page.evaluate("""token => mockStreams[0].emitQueue({active:{id:'e'.repeat(64),test_token:token,
+                       started_at:Date.now()/1000,progress:40,preview_revision:8},waiting:[],count:0,cache_revision:1})""", second["token"])
+        expect(page.locator("#test-progress")).to_have_attribute("aria-valuenow", "40")
+        expect(page.locator("#test-result-image")).to_be_visible()
+        second_preview = page.locator("#test-result-image").get_attribute("src")
+        pending_test_routes.pop(0).fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="blue"/></svg>')
         expect(page.locator("#test-cache-gallery figure")).to_have_count(1)
+        expect(page.locator("#test-result-image")).to_have_attribute("src", second_preview)
+        expect(page.locator("#test-generate")).to_have_text("테스트 생성 추가")
+        test_images.append({"id": "e"*64, "size": 2048, "modified_at": 2, "metadata": second})
+        pending_test_routes.pop(0).fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="red"/></svg>')
+        page.evaluate("mockStreams[0].emitQueue({active:null,waiting:[],count:0,cache_revision:2})")
+        expect(page.locator("#test-generation-status")).to_have_text("")
+        expect(page.locator("#test-generate")).to_have_text("테스트 생성")
+        expect(page.locator("#test-generate")).to_be_enabled()
+        expect(page.locator("#test-cache-gallery figure")).to_have_count(2)
         page.locator("#test-steps").fill("15")
-        page.locator("#test-cache-gallery [data-test-action=restore]").click()
+        page.locator("#test-cache-gallery figure[data-test-image-id='" + image_id + "'] [data-test-action=restore]").click()
         expect(page.locator("#test-steps")).to_have_value("33")
         expect(page.locator("#test-prompt")).to_have_value("snow scene")
         expect(page.locator("#test-negative_prompt")).to_have_value("temporary UC")
         expect(page.locator("#test-url-preview")).to_have_text("![](http://127.0.0.1/?snow+scene;blue+hair)")
-        assert len(test_payloads) == 1
+        assert len(test_payloads) == 2
         page.locator("#tab-settings").click()
         expect(page.locator("#steps")).to_have_value(str(CONFIG["generation"]["steps"]))
         expect(page.locator("#base_prompt")).to_have_value(CONFIG["prompt"]["base_prompt"])
@@ -371,10 +403,12 @@ def run() -> None:
         expect(page.locator("#test-result-pinned #test-generate")).to_be_visible()
         assert page.locator("#dashboard-content").evaluate("el => el.clientHeight > 60")
         page.set_viewport_size({"width": 320, "height": 720})
-        page.locator("#test-cache-gallery .test-thumbnail-open").click()
+        page.locator("#test-cache-gallery figure[data-test-image-id='" + image_id + "'] .test-thumbnail-open").click()
         expect(page.locator("#test-image-dialog")).to_be_visible()
         page.locator("#test-image-delete").click()
         expect(page.locator("#test-image-dialog")).to_be_hidden()
+        expect(page.locator("#test-cache-gallery figure")).to_have_count(1)
+        page.locator("#test-cache-gallery [data-test-action=delete]").click()
         expect(page.locator("#test-cache-gallery figure")).to_have_count(0)
         page.set_viewport_size({"width": 1280, "height": 900})
         page.locator("#tab-cache").click()
