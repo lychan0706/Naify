@@ -121,8 +121,14 @@ def run() -> None:
         print("PASS: lazy cache request after visible tab, cache settings moved, icon actions")
         page.locator("#cache-sort").select_option("size")
         expect(page.locator("#cache-gallery figure").first).to_have_attribute("data-image-id", "b"*64)
-        page.locator("#thumbnail-size").fill("240")
-        assert page.evaluate("document.documentElement.style.getPropertyValue('--thumbnail-size')") == "240px"
+        slider = page.locator("#thumbnail-columns")
+        expect(slider).to_be_enabled()
+        assert int(slider.get_attribute("max")) >= 10
+        slider.fill("3")
+        expect(page.locator("#thumbnail-columns-value")).to_have_text("3열")
+        assert page.locator("#cache-gallery").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 3
+        slider.fill("4")
+        print("PASS: desktop column count slider")
         page.locator("#cache-gallery figure").first.locator('[data-cache-action="original"]').click()
         expect(page.locator("#cache-action-status")).to_contain_text("재생성 완료")
         assert generations[-1].endswith("/regenerate/original")
@@ -188,7 +194,22 @@ def run() -> None:
         page.locator("#tab-cache").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert page.locator("#cache-gallery").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 4
-        print("PASS: four mobile gallery columns")
+        expect(slider).to_be_visible()
+        expect(slider).to_have_value("4")
+        assert int(slider.get_attribute("max")) >= 4
+        slider.fill("2")
+        expect(page.locator("#thumbnail-columns-value")).to_have_text("2열")
+        assert page.locator("#cache-gallery").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 2
+        slider.fill("4")
+        page.set_viewport_size({"width": 430, "height": 844})
+        expect(slider).to_have_attribute("max", "5")
+        slider.fill("5")
+        expect(page.locator("#thumbnail-columns-value")).to_have_text("5열")
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(slider).to_have_attribute("max", "4")
+        expect(slider).to_have_value("4")
+        assert page.locator("#cache-gallery").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 4
+        print("PASS: mobile slider, responsive maximum and clamping")
         page.locator("#tab-logs").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors, errors
