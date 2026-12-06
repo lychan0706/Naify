@@ -1,5 +1,6 @@
 """공개 개발 릴리스 선택과 실행 파일 검증 회귀 테스트."""
 
+import ctypes
 import hashlib
 import os
 import shutil
@@ -117,7 +118,24 @@ class WindowsReplacementTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, log.read_text(encoding="utf-8-sig") if log.exists() else result.stderr)
             self.assertEqual(target.read_bytes(), new)
             self.assertEqual(Path(str(target) + ".naify-previous.exe").read_bytes(), old)
-            self.assertIn("Update installed", log.read_text(encoding="utf-8-sig"))
+            message = log.read_text(encoding="utf-8-sig").strip()
+            self.assertTrue(message.startswith("Update installed | PID "), message)
+            pid = int(message.rsplit(" ", 1)[-1])
+            # 실행된 테스트용 프로세스 종료 이후 임시 EXE 정리.
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+            kernel.OpenProcess.restype = ctypes.c_void_p
+            kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+            kernel.WaitForSingleObject.restype = ctypes.c_ulong
+            kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+            handle = kernel.OpenProcess(0x00100000, False, pid)
+            if handle:
+                try:
+                    self.assertEqual(kernel.WaitForSingleObject(handle, 10000), 0)
+                finally:
+                    kernel.CloseHandle(handle)
+            else:
+                self.assertEqual(ctypes.get_last_error(), 87)
             self.assertFalse(staged.exists())
 
     def test_helper_rejects_hash_mismatch(self) -> None:

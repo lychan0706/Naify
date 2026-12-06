@@ -228,7 +228,7 @@ try {
         }
     }
     $env:PYINSTALLER_RESET_ENVIRONMENT = '1'
-    Start-Process -FilePath $target -WorkingDirectory ([IO.Path]::GetDirectoryName($target)) -ErrorAction Stop
+    $newProcess = Start-Process -FilePath $target -WorkingDirectory ([IO.Path]::GetDirectoryName($target)) -PassThru -ErrorAction Stop
 } catch {
     $message = $_.Exception.Message
     if ($replaced) {
@@ -246,7 +246,7 @@ try {
         Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
     }
 }
-'Update installed' | Set-Content -LiteralPath $log -Encoding UTF8
+("Update installed | PID " + $newProcess.Id) | Set-Content -LiteralPath $log -Encoding UTF8
 """
 
 
