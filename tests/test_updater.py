@@ -114,7 +114,7 @@ class WindowsReplacementTests(unittest.TestCase):
             log = root / "update.log"
             args, env = updater.replacement_command(plan, 2147483647, log)
             result = subprocess.run(args, env=env, capture_output=True, timeout=90)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.returncode, 0, log.read_text(encoding="utf-8-sig") if log.exists() else result.stderr)
             self.assertEqual(target.read_bytes(), new)
             self.assertEqual(Path(str(target) + ".naify-previous.exe").read_bytes(), old)
             self.assertIn("Update installed", log.read_text(encoding="utf-8-sig"))
@@ -132,6 +132,7 @@ class WindowsReplacementTests(unittest.TestCase):
             args, env = updater.replacement_command(plan, 2147483647, log)
             result = subprocess.run(args, env=env, capture_output=True, timeout=90)
             self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Update integrity check failed", log.read_text(encoding="utf-8-sig"))
             self.assertEqual(target.read_bytes(), b"old")
             self.assertFalse(staged.exists())
 
