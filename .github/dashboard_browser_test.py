@@ -41,20 +41,27 @@ def run() -> None:
                     const panel = document.getElementById("panel-cache");
                     window.cacheRequestsAfterPaint.push(!panel.hidden && panel.getBoundingClientRect().height > 0);
                 }
+                if (String(input) === "/update/install") {
+                    return new Promise(resolve => setTimeout(() => resolve(originalFetch.call(this, input, ...args)), 1100));
+                }
                 return originalFetch.call(this, input, ...args);
             };
             window.EventSource = class {
                 constructor(url) {
                     this.listeners = {};
                     window.mockStreams.push(this);
-                    setTimeout(() => this.onopen?.(), 10);
+                    setTimeout(() => {
+                        this.onopen?.();
+                        this.emitQueue({active:null,waiting:[],count:0,cache_revision:0});
+                    }, 10);
                 }
                 addEventListener(name, fn) { this.listeners[name] = fn; }
                 close() {}
                 emitQueue(data) { this.listeners.queue({data: JSON.stringify(data)}); }
                 emitLog(id, message) { this.onmessage({lastEventId: String(id), data: JSON.stringify(message)}); }
             };
-            window.confirm = () => true;
+            window.confirm = () => { throw new Error("Native confirm unexpectedly used"); };
+            window.prompt = () => { throw new Error("Native prompt unexpectedly used"); };
         """)
 
         def route_request(route) -> None:
@@ -76,6 +83,8 @@ def run() -> None:
                 route.fulfill(json={"configured": True, "validation": "valid"})
             elif path == "/update":
                 route.fulfill(json={"supported": True, "available": True, "current": "aaaaaaa", "latest": "bbbbbbb", "size": 24000000})
+            elif path == "/update/progress":
+                route.fulfill(json={"stage": "downloading", "received": 12000000, "total": 24000000})
             elif path == "/update/install":
                 route.fulfill(json={"message": "Update verified"})
             elif path == "/cache/summary":
@@ -106,6 +115,23 @@ def run() -> None:
         expect(page.locator("#update-install")).to_be_enabled()
         expect(page.locator("#update-status")).to_contain_text("bbbbbbb")
         expect(page.locator("#save-button")).to_be_disabled()
+        expect(page.locator(".save-actions")).to_be_hidden()
+        expect(page.locator("#api-key-status")).to_have_class("status-success")
+        page.locator("#preset-create").click()
+        expect(page.locator("#action-dialog")).to_be_visible()
+        expect(page.locator("#action-name")).to_be_focused()
+        page.locator("#action-name").fill("test preset")
+        page.locator("#action-cancel").click()
+        expect(page.locator("#action-dialog")).to_be_hidden()
+        expect(page.locator("#preset-select")).to_have_value("default")
+        page.locator("#steps").fill("")
+        expect(page.locator(".save-actions")).to_be_visible()
+        page.locator("#save-button").click()
+        expect(page.locator("#steps")).to_have_attribute("aria-invalid", "true")
+        expect(page.locator("#save-status")).to_contain_text("잘못된")
+        page.locator("#revert-settings").click()
+        expect(page.locator(".save-actions")).to_be_hidden()
+        print("PASS: custom preset modal, numeric validation and clean save bar")
         assert page.locator("#preset-select option").evaluate_all("els => els.map(el => el.value)") == ["가나다", "나무", "alpha", "default", "other", "zeta"]
         expect(page.locator("#preset-select")).to_have_value("default")
         print("PASS: alphabetical preset sorting and selection")
@@ -198,6 +224,7 @@ def run() -> None:
         assert page.locator("#cache-gallery").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 3
         slider.fill("4")
         print("PASS: desktop column count slider")
+        page.evaluate("window.unchangedCard=document.querySelector('#cache-gallery figure[data-image-id]')")
         page.locator("#cache-gallery figure").first.locator('[data-cache-action="original"]').click()
         expect(page.locator("#cache-action-status")).to_contain_text("재생성 완료")
         assert generations[-1].endswith("/regenerate/original")
@@ -254,6 +281,26 @@ def run() -> None:
         page.locator("#cache-gallery [data-cache-action=delete]").click()
         expect(page.locator("#cache-gallery figure")).to_have_count(0)
         print("PASS: single active card, live preview, no waiting tiles, final DOM reuse")
+        page.evaluate("""() => {
+            window.firstJob={id:'d'.repeat(64),started_at:Date.now()/1000,progress:80,stage:'streaming',preview_revision:0};
+            mockStreams[0].emitQueue({active:firstJob,waiting:['e'],count:1,cache_revision:1});
+            window.firstJobNode=document.querySelector('.live-generation-card');
+        }""")
+        IMAGES.append({"id":"d"*64,"path":"/cache/d.webp","size":1000,"modified_at":4})
+        page.evaluate("""() => {
+            window.secondJob={id:'e'.repeat(64),started_at:Date.now()/1000+1,progress:0,stage:'requesting',preview_revision:0};
+            mockStreams[0].emitQueue({active:secondJob,waiting:[],count:0,cache_revision:2});
+        }""")
+        expect(page.locator("#cache-gallery figure[data-image-id]")).to_have_count(1)
+        expect(page.locator(".live-generation-card")).to_have_count(1)
+        assert page.evaluate("firstJobNode===document.querySelector('#cache-gallery figure[data-image-id]')")
+        page.evaluate("mockStreams[0].onerror()")
+        expect(page.locator("#cache-gallery [data-cache-action=delete]")).to_be_disabled()
+        page.evaluate("mockStreams[0].emitQueue({active:null,waiting:[],count:0,cache_revision:2})")
+        expect(page.locator("#cache-gallery [data-cache-action=delete]")).to_be_enabled()
+        page.locator("#cache-gallery [data-cache-action=delete]").click()
+        expect(page.locator("#cache-gallery figure")).to_have_count(0)
+        print("PASS: consecutive active jobs, previous DOM reuse, connection guard")
 
         page.evaluate("""() => {
           const stream = mockStreams[0];
@@ -365,8 +412,10 @@ def run() -> None:
         page.locator("#tab-cache").click()
         assert page.locator(".cache-settings-panel .settings-fields").evaluate("el => getComputedStyle(el).display") != "grid"
         page.locator("#update-install").click()
+        expect(page.locator("#update-progress")).to_have_attribute("value", "50")
         expect(page.locator("#update-status")).to_contain_text("자동 재실행")
         assert "/update/install" in requests
+        assert "/update/progress" in requests
         print("PASS: update notice/install and responsive cache settings")
         browser.close()
 

@@ -1,257 +1,266 @@
 <!DOCTYPE html>
 <html lang="ko">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Naify Manager</title>
-    <link rel="stylesheet" href="/static/style.css?v=auto-update-1">
-</head>
-<body>
-    <header class="page-header">
-        <div class="brand-row">
-            <div><h1>Naify <span>Manager</span></h1><p class="manager-close-hint">Manager 탭을 닫으면 Naify가 자동으로 종료됩니다.</p></div>
-            <span id="log-connection-status" class="log-connection-status disconnected" role="status">● 연결 중...</span>
-        </div>
-        <div class="update-panel" id="update-panel" hidden>
-            <div class="update-copy">
-                <strong id="update-version">Naify</strong>
-                <span id="update-status" role="status" aria-live="polite"></span>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Naify Manager</title>
+        <link rel="stylesheet" href="/static/style.css?v=design-system-1">
+    </head>
+    <body>
+        <header class="page-header">
+            <div class="brand-row">
+                <div><h1>Naify <span>Manager</span></h1><p class="manager-close-hint">Manager 탭을 닫으면 Naify가 자동으로 종료됩니다.</p></div>
+                <span id="log-connection-status" class="log-connection-status disconnected" role="status">● 연결 중...</span>
             </div>
-            <button type="button" id="update-check" class="secondary-button">업데이트 확인</button>
-            <button type="button" id="update-install" hidden>업데이트 및 재시작</button>
-        </div>
-        <div class="overview-grid">
-            <div class="overview-card"><span>생성 중</span><strong id="overview-active">—</strong></div>
-            <div class="overview-card"><span>대기 중</span><strong id="overview-waiting">—</strong></div>
-            <div class="overview-card"><span>캐시 용량</span><strong id="overview-cache">—</strong></div>
-        </div>
-                <section class="generation-queue" aria-labelledby="generation-queue-title">
-            <div class="generation-queue-header">
-                <h3 id="generation-queue-title">▰ 이미지 생성 대기열</h3>
-                <span id="generation-queue-summary" role="status">상태 확인 중...</span>
-                <button type="button" id="cancel-pending-button" class="danger-button" disabled>대기 요청 모두 취소</button>
-            </div>
-            <div id="generation-queue-slots" class="generation-queue-slots" aria-label="현재 이미지 생성 대기열">
-                <div class="generation-queue-empty">대기 중인 이미지가 없습니다.</div>
-            </div>
-            <div class="generation-queue-legend">
-                <span><i class="queue-legend-running"></i> 생성 중</span>
-                <span><i class="queue-legend-waiting"></i> 대기 중</span>
-            </div>
-            <p id="cancel-pending-status" class="queue-action-status" role="status" aria-live="polite"></p>
-        </section>
-    </header>
-    <main class="dashboard">
-        <nav class="dashboard-tabs" role="tablist" aria-label="Manager 메뉴">
-            <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="true">생성 설정</button>
-            <button type="button" role="tab" id="tab-cache" aria-controls="panel-cache" aria-selected="false" tabindex="-1">캐시 관리</button>
-            <button type="button" role="tab" id="tab-logs" aria-controls="panel-logs" aria-selected="false" tabindex="-1">서버 로그</button>
-        </nav>
-        <div class="tab-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings">
-            <section class="settings-card preset-panel">
-        <div class="preset-heading"><h2>설정 프리셋</h2><span id="preset-count" class="muted">—</span></div>
-        <div class="preset-controls">
-            <select id="preset-select" aria-label="설정 프리셋 선택"></select>
-            <div class="preset-actions">
-                <button type="button" id="preset-create" class="secondary-button" title="새 프리셋" aria-label="새 프리셋"><span>새 프리셋</span></button>
-                <button type="button" id="preset-rename" class="secondary-button" title="이름 변경" aria-label="이름 변경"><span>이름 변경</span></button>
-                <button type="button" id="preset-delete" class="secondary-button" title="삭제" aria-label="삭제"><span>삭제</span></button>
-            </div>
-        </div>
-        <p id="preset-status" role="status"></p>
-    </section>
-            <div class="settings-grid">
-
-        <section class="settings-card collapsible-settings-card">
-            <h2 class="settings-card-heading">
-                <span class="settings-static-title">프롬프트 설정</span>
-                <button type="button" id="prompt-toggle" class="settings-collapse-button" aria-expanded="true" aria-controls="prompt-fields">
-                    <span>프롬프트 설정</span>
-                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-                </button>
-            </h2>
-            <div class="settings-fields" id="prompt-fields">
-                <div class="prompt-tabs" role="tablist" aria-label="프롬프트 종류">
-                    <button type="button" role="tab" id="prompt-tab-base" aria-selected="true" aria-controls="prompt-panel-base">Base Prompt</button>
-                    <button type="button" role="tab" id="prompt-tab-nega" aria-selected="false" aria-controls="prompt-panel-nega" tabindex="-1">Undesired Content</button>
+            <div class="update-panel" id="update-panel" hidden>
+                <div class="update-copy">
+                    <strong id="update-version">Naify</strong>
+                    <span id="update-status" role="status" aria-live="polite"></span>
                 </div>
-                <div id="prompt-panel-base" role="tabpanel" aria-labelledby="prompt-tab-base">
-                    <textarea id="base_prompt" aria-label="기본 프롬프트" rows="1"></textarea>
+                <button type="button" id="update-check" class="secondary-button icon-button" aria-label="업데이트 확인" title="업데이트 확인"></button>
+                <button type="button" id="update-install" hidden>업데이트 및 재시작</button>
+                <progress id="update-progress" max="100" aria-label="업데이트 다운로드 진행률" hidden></progress>
+            </div>
+            <div class="overview-grid">
+                <div class="overview-card"><span>생성 중</span><strong id="overview-active">—</strong></div>
+                <div class="overview-card"><span>대기 중</span><strong id="overview-waiting">—</strong></div>
+                <div class="overview-card"><span>캐시 용량</span><strong id="overview-cache">—</strong></div>
+            </div>
+            <section class="generation-queue" aria-labelledby="generation-queue-title">
+                <div class="generation-queue-header">
+                    <h2 id="generation-queue-title">이미지 생성 대기열</h2>
+                    <span id="generation-queue-summary" role="status">상태 확인 중...</span>
+                    <button type="button" id="cancel-pending-button" class="danger-button" disabled>대기 취소</button>
                 </div>
-                <div id="prompt-panel-nega" role="tabpanel" aria-labelledby="prompt-tab-nega" hidden>
-                    <textarea id="negative_prompt" aria-label="네거티브 프롬프트" rows="1"></textarea>
+                <div id="generation-queue-slots" class="generation-queue-slots" aria-label="현재 이미지 생성 대기열">
+                    <div class="generation-queue-empty">대기 중인 이미지가 없습니다.</div>
                 </div>
-        
-            </div>
-        </section>
-
-        <section class="settings-card aligned-fields collapsible-settings-card">
-            <h2 class="settings-card-heading">
-                <span class="settings-static-title">이미지 생성 설정</span>
-                <button type="button" id="generation-toggle" class="settings-collapse-button" aria-expanded="true" aria-controls="generation-fields">
-                    <span>이미지 생성 설정</span>
-                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-                </button>
-            </h2>
-            <div class="settings-fields" id="generation-fields">
-            <div>
-                <label for="model">생성 모델:</label>
-                <select id="model">
-                    <option value="nai-diffusion-4-5-full">NAI Diffusion 4.5 Full</option>
-                    <option value="nai-diffusion-4-5-curated">NAI Diffusion 4.5 Curated</option>
-                    <option value="nai-diffusion-5-full">NAI Diffusion 5 Full</option>
-                    <option value="nai-diffusion-5-curated">NAI Diffusion 5 Curated</option>
-                </select>
-            </div>
-            <div class="resolution-row">
-                <span class="field-label">해상도:</span>
-                <div class="resolution-controls" role="group" aria-label="해상도">
-                    <input type="number" id="width" aria-label="이미지 너비" min="512" max="3008" step="64" value="1216">
-                    <span aria-hidden="true">×</span>
-                    <input type="number" id="height" aria-label="이미지 높이" min="512" max="3008" step="64" value="832">
-                    <button type="button" id="swap-resolution" class="secondary-button" title="너비와 높이 반전" disabled>반전</button>
+                <div class="generation-queue-legend">
+                    <span><i class="queue-legend-running"></i> 생성 중</span>
+                    <span><i class="queue-legend-waiting"></i> 대기 중</span>
                 </div>
-            </div>
-            <div><label for="steps">생성 단계(Steps):</label> <input type="number" id="steps" min="1" max="50" value="28"></div>
-            <div><label for="prompt_guidance">프롬프트 가이던스:</label> <input type="number" id="prompt_guidance" min="0" max="10" step="0.1" value="7"></div>
-            <div>
-                <label for="sampler">샘플러:</label>
-                <select id="sampler">
-                    <option value="k_euler_ancestral">Euler Ancestral</option>
-                    <option value="k_euler">Euler</option>
-                    <option value="k_dpmpp_2s_ancestral">DPM++ 2S Ancestral</option>
-                    <option value="k_dpmpp_2m_sde">DPM++ 2M SDE</option>
-                    <option value="k_dpmpp_2m">DPM++ 2M</option>
-                    <option value="k_dpmpp_sde">DPM++ SDE</option>
-                </select>
-            </div>
-            <div><label for="prompt_guidance_rescale">가이던스 리스케일:</label> <input type="number" id="prompt_guidance_rescale" min="0" max="1" step="0.01" value="0.4"></div>
-            <div>
-                <label for="noise_schedule">노이즈 스케줄:</label>
-                <select id="noise_schedule">
-                    <option value="karras">Karras</option>
-                    <option value="exponential">Exponential</option>
-                    <option value="polyexponential">Polyexponential</option>
-                </select>
-            </div>
-        
-            </div>
-        </section>
-    </div>
-
-            <details class="settings-card api-key-panel">
-        <summary>NovelAI API 키 관리 <span class="summary-hint">클릭하여 펼치기</span></summary>
-        <div class="api-key-panel-content">
-            <p id="api-key-status" role="status">등록 상태 확인 중...</p>
-            <div>
-                <label for="api-key">새 API 키:</label>
-                <input type="password" id="api-key" autocomplete="new-password" placeholder="새로운 NovelAI API 키 입력">
-            </div>
-            <button type="button" id="save-api-key">API 키 변경</button>
-            <p id="api-key-save-status" role="status"></p>
-        </div>
-    </details>
-        </div>
-        <div class="tab-panel" id="panel-cache" role="tabpanel" aria-labelledby="tab-cache" hidden>
-            <section class="settings-card aligned-fields cache-settings-panel">
-                <h2>캐시 설정</h2>
-                <div class="settings-fields">
-                    <div><label for="max_cache_size">최대 캐시 용량(MB):</label> <input type="number" id="max_cache_size" min="1"></div>
-                    <div><label for="webp_quality">WebP 압축 품질(Q):</label> <input type="number" id="webp_quality" min="1" max="100" value="90"></div>
-                </div>
+                <p id="cancel-pending-status" class="queue-action-status" role="status" aria-live="polite"></p>
             </section>
-            <section class="settings-card cache-gallery-panel" id="cache-gallery-panel">
-                <h2>캐시 이미지</h2>
-                <div class="cache-gallery-content">
-                <p id="cache-status" role="status">캐시 현황을 확인하는 중...</p>
-                <div class="cache-meter" role="progressbar" id="cache-meter" aria-label="캐시 사용량" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="cache-meter-fill"></div></div>
-                <p id="cache-meter-label" class="muted">저장된 용량 확인 중...</p>
-                <div class="cache-gallery-actions">
-                    <label class="inline-control" for="cache-sort">정렬
-                        <select id="cache-sort"><option value="newest">최신순</option><option value="oldest">오래된순</option><option value="size">용량순</option></select>
-                    </label>
-                    <label class="inline-control thumbnail-columns-control" for="thumbnail-columns">열 개수
-                        <input type="range" id="thumbnail-columns" min="1" max="4" value="4" step="1" disabled>
-                        <output id="thumbnail-columns-value" for="thumbnail-columns">4열</output>
-                    </label>
-                    <div class="cache-toolbar-buttons">
-                        <button type="button" id="refresh-cache" class="secondary-button cache-toolbar-icon" title="목록 새로고침" aria-label="목록 새로고침"></button>
-                        <button type="button" id="clear-cache" class="danger-button cache-toolbar-icon" title="캐시 전체 삭제" aria-label="캐시 전체 삭제"></button>
+        </header>
+        <main class="dashboard">
+            <nav class="dashboard-tabs" role="tablist" aria-label="Manager 메뉴">
+                <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="true">생성 설정</button>
+                <button type="button" role="tab" id="tab-cache" aria-controls="panel-cache" aria-selected="false" tabindex="-1">캐시 관리</button>
+                <button type="button" role="tab" id="tab-logs" aria-controls="panel-logs" aria-selected="false" tabindex="-1">서버 로그</button>
+            </nav>
+            <div class="tab-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings">
+                <section class="settings-card preset-panel">
+                    <div class="preset-heading"><h2>설정 프리셋</h2><span id="preset-count" class="muted">—</span></div>
+                    <div class="preset-controls">
+                        <select id="preset-select" aria-label="설정 프리셋 선택"></select>
+                        <div class="preset-actions">
+                            <button type="button" id="preset-create" class="secondary-button" title="새 프리셋" aria-label="새 프리셋"><span>새 프리셋</span></button>
+                            <button type="button" id="preset-rename" class="secondary-button" title="이름 변경" aria-label="이름 변경"><span>이름 변경</span></button>
+                            <button type="button" id="preset-delete" class="secondary-button" title="삭제" aria-label="삭제"><span>삭제</span></button>
+                        </div>
                     </div>
-                </div>
-                <p class="cache-action-legend muted"><span id="legend-original">원본 설정 재생성</span><span id="legend-current">현재 저장된 설정 재생성</span><span id="legend-delete">삭제</span></p>
-                <p id="cache-action-status" role="status"></p>
-                <div id="cache-gallery" class="cache-gallery"></div>
-                <button type="button" id="cache-load-more" class="secondary-button cache-load-more" hidden>더 보기</button>
-                </div>
-            </section>
-        </div>
-        <div class="tab-panel" id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" hidden>
-            <section class="settings-card server-log-panel" aria-labelledby="server-log-title">
-        <div class="server-log-header">
-            <h2 id="server-log-title">실시간 서버 로그</h2>
-            <div class="server-log-actions">
-                <label class="inline-control" for="log-filter">종류
-                    <select id="log-filter">
-                        <option value="all">전체</option><option value="generation">생성</option>
-                        <option value="success">성공</option><option value="warning">경고</option><option value="error">오류</option><option value="server">서버</option>
-                    </select>
-                </label>
-                <label class="inline-control"><input type="checkbox" id="log-autoscroll" checked> 자동 스크롤</label>
-                <button type="button" id="copy-logs" class="secondary-button">로그 복사</button>
-            </div>
-        </div>
-        <div class="server-log-container">
-            <div id="server-log-output" class="server-log-output" role="log" aria-label="Naify 서버 로그"></div>
-            <button type="button" id="server-log-resize" class="server-log-resize" aria-label="로그 창 높이 조절" title="드래그해서 로그 창 높이 조절"></button>
-        </div>
+                    <p id="preset-status" role="status"></p>
+                </section>
+                <div class="settings-grid">
 
-        <p id="log-action-status" role="status"></p>
-        <p class="server-log-hint">최근 300줄을 표시합니다. 박스 오른쪽 아래 손잡이를 드래그해 높이를 조절할 수 있습니다.</p>
-    </section>
+                    <section class="settings-card collapsible-settings-card">
+                        <h2 class="settings-card-heading">
+                            <span class="settings-static-title">프롬프트 설정</span>
+                            <button type="button" id="prompt-toggle" class="settings-collapse-button" aria-expanded="true" aria-controls="prompt-fields">
+                                <span>프롬프트 설정</span>
+                                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                            </button>
+                        </h2>
+                        <div class="settings-fields" id="prompt-fields">
+                            <div class="prompt-tabs" role="tablist" aria-label="프롬프트 종류">
+                                <button type="button" role="tab" id="prompt-tab-base" aria-selected="true" aria-controls="prompt-panel-base">Base Prompt</button>
+                                <button type="button" role="tab" id="prompt-tab-nega" aria-selected="false" aria-controls="prompt-panel-nega" tabindex="-1">Undesired Content</button>
+                            </div>
+                            <div id="prompt-panel-base" role="tabpanel" aria-labelledby="prompt-tab-base">
+                                <textarea id="base_prompt" aria-label="기본 프롬프트" rows="1"></textarea>
+                            </div>
+                            <div id="prompt-panel-nega" role="tabpanel" aria-labelledby="prompt-tab-nega" hidden>
+                                <textarea id="negative_prompt" aria-label="네거티브 프롬프트" rows="1"></textarea>
+                            </div>
+
+                        </div>
+                    </section>
+
+                    <section class="settings-card aligned-fields collapsible-settings-card">
+                        <h2 class="settings-card-heading">
+                            <span class="settings-static-title">이미지 생성 설정</span>
+                            <button type="button" id="generation-toggle" class="settings-collapse-button" aria-expanded="true" aria-controls="generation-fields">
+                                <span>이미지 생성 설정</span>
+                                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                            </button>
+                        </h2>
+                        <div class="settings-fields" id="generation-fields">
+                            <div>
+                                <label for="model">생성 모델:</label>
+                                <select id="model">
+                                    <option value="nai-diffusion-4-5-full">NAI Diffusion 4.5 Full</option>
+                                    <option value="nai-diffusion-4-5-curated">NAI Diffusion 4.5 Curated</option>
+                                    <option value="nai-diffusion-5-full">NAI Diffusion 5 Full</option>
+                                    <option value="nai-diffusion-5-curated">NAI Diffusion 5 Curated</option>
+                                </select>
+                            </div>
+                            <div class="resolution-row">
+                                <span class="field-label">해상도:</span>
+                                <div class="resolution-controls" role="group" aria-label="해상도">
+                                    <input type="number" id="width" aria-label="이미지 너비" min="512" max="3008" step="64" value="1216">
+                                    <span aria-hidden="true">×</span>
+                                    <input type="number" id="height" aria-label="이미지 높이" min="512" max="3008" step="64" value="832">
+                                    <button type="button" id="swap-resolution" class="secondary-button" title="너비와 높이 반전" disabled>반전</button>
+                                </div>
+                            </div>
+                            <div><label for="steps">생성 단계(Steps):</label> <input type="number" id="steps" min="1" max="50" value="28"></div>
+                            <div><label for="prompt_guidance">프롬프트 가이던스:</label> <input type="number" id="prompt_guidance" min="0" max="10" step="0.1" value="7"></div>
+                            <div>
+                                <label for="sampler">샘플러:</label>
+                                <select id="sampler">
+                                    <option value="k_euler_ancestral">Euler Ancestral</option>
+                                    <option value="k_euler">Euler</option>
+                                    <option value="k_dpmpp_2s_ancestral">DPM++ 2S Ancestral</option>
+                                    <option value="k_dpmpp_2m_sde">DPM++ 2M SDE</option>
+                                    <option value="k_dpmpp_2m">DPM++ 2M</option>
+                                    <option value="k_dpmpp_sde">DPM++ SDE</option>
+                                </select>
+                            </div>
+                            <div><label for="prompt_guidance_rescale">가이던스 리스케일:</label> <input type="number" id="prompt_guidance_rescale" min="0" max="1" step="0.01" value="0.4"></div>
+                            <div>
+                                <label for="noise_schedule">노이즈 스케줄:</label>
+                                <select id="noise_schedule">
+                                    <option value="karras">Karras</option>
+                                    <option value="exponential">Exponential</option>
+                                    <option value="polyexponential">Polyexponential</option>
+                                </select>
+                            </div>
+
+                        </div>
+                    </section>
+                </div>
+
+                <details class="settings-card api-key-panel">
+                    <summary><span>NovelAI API 키 관리</span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
+                    <div class="api-key-panel-content">
+                        <p id="api-key-status" role="status">등록 상태 확인 중...</p>
+                        <div>
+                            <label for="api-key">새 API 키:</label>
+                            <input type="password" id="api-key" autocomplete="new-password" placeholder="새로운 NovelAI API 키 입력">
+                        </div>
+                        <button type="button" id="save-api-key">API 키 변경</button>
+                        <p id="api-key-save-status" role="status"></p>
+                    </div>
+                </details>
+            </div>
+            <div class="tab-panel" id="panel-cache" role="tabpanel" aria-labelledby="tab-cache" hidden>
+                <section class="settings-card aligned-fields cache-settings-panel">
+                    <h2>캐시 설정</h2>
+                    <div class="settings-fields">
+                        <div><label for="max_cache_size">최대 캐시 용량(MB):</label> <input type="number" id="max_cache_size" min="1" step="any"></div>
+                        <div><label for="webp_quality">WebP 압축 품질(Q):</label> <input type="number" id="webp_quality" min="1" max="100" value="90"></div>
+                    </div>
+                </section>
+                <section class="settings-card cache-gallery-panel" id="cache-gallery-panel">
+                    <h2>캐시 이미지</h2>
+                    <div class="cache-gallery-content">
+                        <p id="cache-status" role="status">캐시 현황을 확인하는 중...</p>
+                        <div class="cache-meter" role="progressbar" id="cache-meter" aria-label="캐시 사용량" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="cache-meter-fill"></div></div>
+                        <p id="cache-meter-label" class="muted">저장된 용량 확인 중...</p>
+                        <div class="cache-gallery-actions">
+                            <label class="inline-control" for="cache-sort">정렬
+                                <select id="cache-sort"><option value="newest">최신순</option><option value="oldest">오래된순</option><option value="size">용량순</option></select>
+                            </label>
+                            <label class="inline-control thumbnail-columns-control" for="thumbnail-columns">열 개수
+                                <input type="range" id="thumbnail-columns" min="1" max="4" value="4" step="1" disabled>
+                                <output id="thumbnail-columns-value" for="thumbnail-columns">4열</output>
+                            </label>
+                            <div class="cache-toolbar-buttons">
+                                <button type="button" id="refresh-cache" class="secondary-button cache-toolbar-icon" title="목록 새로고침" aria-label="목록 새로고침"></button>
+                                <button type="button" id="clear-cache" class="danger-button cache-toolbar-icon" title="캐시 전체 삭제" aria-label="캐시 전체 삭제"></button>
+                            </div>
+                        </div>
+                        <p class="cache-action-legend muted"><span id="legend-original">원본 설정 재생성</span><span id="legend-current">현재 저장된 설정 재생성</span><span id="legend-delete">삭제</span></p>
+                        <p id="cache-action-status" role="status"></p>
+                        <div id="cache-gallery" class="cache-gallery"></div>
+                        <button type="button" id="cache-load-more" class="secondary-button cache-load-more" hidden>더 보기</button>
+                    </div>
+                </section>
+            </div>
+            <div class="tab-panel" id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" hidden>
+                <section class="settings-card server-log-panel" aria-labelledby="server-log-title">
+                    <div class="server-log-header">
+                        <h2 id="server-log-title">실시간 서버 로그</h2>
+                        <div class="server-log-actions">
+                            <label class="inline-control" for="log-filter">종류
+                                <select id="log-filter">
+                                    <option value="all">전체</option><option value="generation">생성</option>
+                                    <option value="success">성공</option><option value="warning">경고</option><option value="error">오류</option><option value="server">서버</option>
+                                </select>
+                            </label>
+                            <label class="inline-control"><input type="checkbox" id="log-autoscroll" checked> 자동 스크롤</label>
+                            <button type="button" id="copy-logs" class="secondary-button">로그 복사</button>
+                        </div>
+                    </div>
+                    <div class="server-log-container">
+                        <div id="server-log-output" class="server-log-output" role="log" aria-label="Naify 서버 로그"></div>
+                        <button type="button" id="server-log-resize" class="server-log-resize" aria-label="로그 창 높이 조절" title="드래그해서 로그 창 높이 조절"></button>
+                    </div>
+
+                    <p id="log-action-status" role="status"></p>
+                    <p class="server-log-hint">최근 300줄을 표시합니다. 박스 오른쪽 아래 손잡이를 드래그해 높이를 조절할 수 있습니다.</p>
+                </section>
+            </div>
+        </main>
+        <dialog id="image-dialog" class="image-dialog" aria-labelledby="image-dialog-title">
+            <div class="image-dialog-heading">
+                <h2 id="image-dialog-title">캐시 이미지 상세</h2>
+                <button type="button" id="image-dialog-close" class="secondary-button icon-button" aria-label="닫기"></button>
+            </div>
+            <div class="image-navigation">
+                <button type="button" id="image-prev" class="secondary-button">이전</button>
+                <span id="image-position" aria-live="polite"></span>
+                <button type="button" id="image-next" class="secondary-button">다음</button>
+            </div>
+            <img id="image-dialog-preview" alt="선택한 캐시 이미지 확대 미리보기">
+            <dl class="image-file-info">
+                <div><dt>수정 날짜</dt><dd id="image-date">—</dd></div>
+                <div><dt>수정 시간</dt><dd id="image-time">—</dd></div>
+                <div><dt>파일 용량</dt><dd id="image-size">—</dd></div>
+            </dl>
+            <label for="image-dialog-path">로컬 이미지 경로</label>
+            <div class="image-dialog-path-row">
+                <input id="image-dialog-path" readonly>
+                <button type="button" id="image-dialog-copy" class="secondary-button">복사</button>
+            </div>
+            <div class="image-dialog-regenerate">
+                <button type="button" id="image-regenerate-original" class="secondary-button" disabled>원본 설정으로 재생성</button>
+                <button type="button" id="image-regenerate-current" class="secondary-button current-action" disabled>현재 설정으로 재생성</button>
+                <button type="button" id="image-delete" class="danger-button" disabled>이미지 삭제</button>
+            </div>
+            <details id="image-metadata-panel" class="image-metadata">
+                <summary><span>생성 당시 프롬프트 및 설정</span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
+                <pre id="image-metadata">조회 중...</pre>
+                <button type="button" id="copy-metadata" class="secondary-button" disabled>메타데이터 복사</button>
+            </details>
+            <div class="image-dialog-footer">
+                <p id="image-dialog-status" role="status"></p>
+            </div>
+        </dialog>
+        <dialog id="action-dialog" class="action-dialog" aria-labelledby="action-dialog-title">
+            <form id="action-form" method="dialog">
+                <div class="image-dialog-heading"><h2 id="action-dialog-title"></h2><button type="button" id="action-close" class="secondary-button icon-button" aria-label="닫기"></button></div>
+                <p id="action-description"></p>
+                <label id="action-name-field" for="action-name" hidden>프리셋 이름<input id="action-name" type="text" maxlength="128" autocomplete="off"></label>
+                <div class="action-dialog-buttons"><button type="button" id="action-cancel" class="secondary-button">취소</button><button id="action-confirm" type="submit">확인</button></div>
+            </form>
+        </dialog>
+        <div class="save-actions">
+            <div class="save-copy"><p id="dirty-status" aria-live="polite">설정 동기화 중...</p><p id="save-status" role="status"></p></div>
+            <button type="button" id="reload-settings" class="secondary-button" hidden>다시 연결</button>
+            <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
+            <button type="button" id="save-button" disabled>설정 저장</button>
         </div>
-    </main>
-    <dialog id="image-dialog" class="image-dialog" aria-labelledby="image-dialog-title">
-        <div class="image-dialog-heading">
-            <h2 id="image-dialog-title">캐시 이미지 상세</h2>
-            <button type="button" id="image-dialog-close" aria-label="닫기">✕</button>
-        </div>
-        <div class="image-navigation">
-            <button type="button" id="image-prev" class="secondary-button">이전</button>
-            <span id="image-position" aria-live="polite"></span>
-            <button type="button" id="image-next" class="secondary-button">다음</button>
-        </div>
-        <img id="image-dialog-preview" alt="선택한 캐시 이미지 확대 미리보기">
-        <dl class="image-file-info">
-            <div><dt>수정 날짜</dt><dd id="image-date">—</dd></div>
-            <div><dt>수정 시간</dt><dd id="image-time">—</dd></div>
-            <div><dt>파일 용량</dt><dd id="image-size">—</dd></div>
-        </dl>
-        <label for="image-dialog-path">로컬 이미지 경로</label>
-        <div class="image-dialog-path-row">
-            <input id="image-dialog-path" readonly>
-            <button type="button" id="image-dialog-copy">복사</button>
-        </div>
-        <div class="image-dialog-regenerate">
-            <button type="button" id="image-regenerate-original" disabled>원본 설정으로 재생성</button>
-            <button type="button" id="image-regenerate-current" disabled>현재 설정으로 재생성</button>
-            <button type="button" id="image-delete" class="danger-button" disabled>이미지 삭제</button>
-        </div>
-        <details id="image-metadata-panel" class="image-metadata">
-            <summary>생성 당시 프롬프트 및 설정</summary>
-            <pre id="image-metadata">조회 중...</pre>
-            <button type="button" id="copy-metadata" class="secondary-button" disabled>메타데이터 복사</button>
-        </details>
-        <div class="image-dialog-footer">
-            <p id="image-dialog-status" role="status"></p>
-        </div>
-    </dialog>
-    <div class="save-actions">
-        <div class="save-copy"><p id="dirty-status" aria-live="polite">설정 동기화 중...</p><p id="save-status" role="status"></p></div>
-        <button type="button" id="reload-settings" class="secondary-button" hidden>다시 연결</button>
-        <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
-        <button type="button" id="save-button" disabled>설정 저장</button>
-    </div>
-    <script src="/static/manager.js?v=auto-update-1" defer></script>
-</body>
+        <script src="/static/manager.js?v=design-system-1" defer></script>
+    </body>
 </html>

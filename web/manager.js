@@ -19,12 +19,78 @@ const statusTimers = new WeakMap();
 /** 지정 시간 동안 작업 결과 표시. */
 function showTemporaryStatus(element, message, delay = 4000) {
     clearTimeout(statusTimers.get(element));
-    element.textContent = message;
+    setStatus(element, message, /실패|오류|못했습니다|잘못된/.test(message) ? "error" : /완료|저장됨|변경되었|취소했습니다|복사했습니다/.test(message) ? "success" : "neutral");
     const timer = setTimeout(() => {
         if (element.textContent === message) element.textContent = "";
         statusTimers.delete(element);
+        if (element.id === "save-status") syncDirtyState();
     }, delay);
     statusTimers.set(element, timer);
+    if (element.id === "save-status") syncDirtyState();
+}
+
+/** 메시지의 의미에 따른 상태 색상 동기화. */
+function setStatus(element, message, kind = "neutral") {
+    element.textContent = message;
+    for (const type of ["success", "warning", "error"]) {
+        element.classList.toggle("status-" + type, kind === type);
+    }
+}
+
+/** 공통 확인 및 이름 입력 모달 결과 대기. */
+async function askAction(title, description, options = {}) {
+    const dialog = getInput("action-dialog");
+    if (dialog.open) {
+        const cancelled = null;
+        return cancelled;
+    }
+    const input = getInput("action-name");
+    input.setCustomValidity("");
+    const confirmButton = getInput("action-confirm");
+    const hasName = typeof options.name === "string";
+    getInput("action-dialog-title").textContent = title;
+    getInput("action-description").textContent = description;
+    getInput("action-name-field").hidden = !hasName;
+    input.disabled = !hasName;
+    input.required = hasName;
+    input.value = options.name ?? "";
+    confirmButton.textContent = options.confirm ?? "확인";
+    confirmButton.classList.toggle("danger-button", options.danger === true);
+    dialog.returnValue = "";
+    const result = await new Promise(resolve => {
+        dialog.addEventListener("close", () => {
+            resolve(dialog.returnValue === "confirmed" ? (hasName ? input.value.trim() : true) : null);
+        }, {once:true});
+        dialog.showModal();
+        if (hasName) {
+            input.focus();
+            input.select();
+        } else {
+            getInput("action-cancel").focus();
+        }
+    });
+
+    return result;
+}
+
+/** 공통 모달 제출 및 닫기 연결. */
+function initializeActionDialog() {
+    const dialog = getInput("action-dialog");
+    const input = getInput("action-name");
+    getInput("action-form").addEventListener("submit", event => {
+        event.preventDefault();
+        if (!input.disabled && !input.value.trim()) {
+            input.setCustomValidity("프리셋 이름을 입력하세요.");
+            input.reportValidity();
+            return;
+        }
+        dialog.close("confirmed");
+    });
+    input.addEventListener("input", () => input.setCustomValidity(""));
+    for (const id of ["action-cancel", "action-close"]) {
+        getInput(id).addEventListener("click", () => dialog.close("cancelled"));
+    }
+    dialog.addEventListener("cancel", () => { dialog.returnValue = "cancelled"; });
 }
 
 /** 서버 오류 응답의 안전한 메시지 추출. */
@@ -45,6 +111,7 @@ function selectTab(name, focus = false) {
     const previousIndex = TAB_NAMES.indexOf(currentTab);
     const nextIndex = TAB_NAMES.indexOf(name);
     if (nextIndex < 0) return;
+    if (name === currentTab && !focus && name !== "settings") return;
     const direction = nextIndex - previousIndex;
     currentTab = name;
     for (const tab of TAB_NAMES) {
@@ -60,6 +127,7 @@ function selectTab(name, focus = false) {
         if (selected && focus) button.focus();
     }
     if (name === "cache") {
+        updateCacheColumns();
         syncLiveGeneration();
         loadCacheGallery();
     } else {
@@ -204,17 +272,30 @@ function syncDirtyState() {
     getInput("dirty-status").textContent = settingsBusy ? "설정 동기화 중..."
         : !settingsReady ? "설정 동기화 필요"
         : count ? `저장되지 않은 변경 사항 ${count}개` : "모든 설정 저장됨";
-    getInput("save-button").closest(".save-actions").classList.toggle("dirty", count > 0);
+    const bar = getInput("save-button").closest(".save-actions");
+    bar.classList.toggle("dirty", count > 0);
+    bar.hidden = settingsReady && !settingsBusy && count === 0 && !getInput("save-status").textContent;
+    updateSaveSpace();
+}
+
+/** 하단 저장 영역의 실제 높이에 맞춘 본문 공간 확보. */
+function updateSaveSpace() {
+    const bar = getInput("save-button").closest(".save-actions");
+    const height = bar.hidden ? 0 : bar.offsetHeight + 16;
+    document.documentElement.style.setProperty("--save-space", height + "px");
 }
 
 /** 저장된 입력값 복원 및 변경 상태 초기화. */
 function revertSettings() {
     if (!settingsReady || settingsBusy || savedFields === null) return;
-    for (const id of SETTING_IDS) getInput(id).value = savedFields[id];
+    for (const id of SETTING_IDS) {
+        getInput(id).value = savedFields[id];
+        getInput(id).removeAttribute("aria-invalid");
+    }
     lastEditedDimension = savedDimension;
     resizeVisiblePrompt();
-    syncDirtyState();
     getInput("save-status").textContent = "";
+    syncDirtyState();
 }
 
 let activePreset = null;
@@ -291,43 +372,50 @@ async function presetRequest(url, method, body = null) {
 async function managePreset(action) {
     if (settingsBusy || !presetsReady) return;
     const select = getInput("preset-select");
-    if (countChangedFields() && !confirm("저장되지 않은 설정이 있습니다. 변경 사항을 버리고 진행할까요?")) {
-        select.value = activePreset;
-        return;
-    }
+    const target = select.value;
+    if (action === "activate" && target === activePreset) return;
     setSettingsBusy(true);
     const status = getInput("preset-status");
     let committed = false;
     try {
-        if (action === "activate" && select.value === activePreset) return;
+        // 편집 내용 유실에 대한 안내와 작업 확인의 통합.
+        const dirty = countChangedFields() > 0;
+        const warning = dirty ? "\n저장되지 않은 변경 사항은 버려집니다." : "";
+        let name = null;
+        let confirmed = true;
+        if (action === "create" || action === "rename") {
+            name = await askAction(action === "create" ? "새 프리셋" : "프리셋 이름 변경",
+                "프리셋 이름을 입력하세요." + warning,
+                {name: action === "rename" ? activePreset : "", confirm: action === "create" ? "생성" : "변경"});
+            confirmed = name !== null;
+        } else if (action === "delete") {
+            confirmed = await askAction("프리셋 삭제", "'" + activePreset + "' 프리셋을 삭제하시겠습니까?" + warning,
+                {danger:true, confirm:"삭제"});
+        } else if (dirty) {
+            confirmed = await askAction("프리셋 변경", "저장되지 않은 변경 사항을 버리고 전환할까요?", {confirm:"전환"});
+        }
+        if (!confirmed) {
+            select.value = activePreset;
+            return;
+        }
         if (action === "activate") {
-            await presetRequest(`/presets/${encodeURIComponent(select.value)}/activate`, "POST");
+            await presetRequest(`/presets/${encodeURIComponent(target)}/activate`, "POST");
         } else if (action === "create") {
-            const name = prompt("새 프리셋 이름을 입력하세요.");
-            if (name === null) return;
-            const result = await presetRequest("/presets", "POST", { name });
+            const result = await presetRequest("/presets", "POST", {name});
             committed = true;
             await presetRequest(`/presets/${encodeURIComponent(result.name)}/activate`, "POST");
         } else if (action === "rename") {
-            const name = prompt("변경할 프리셋 이름을 입력하세요.", activePreset);
-            if (name === null) return;
-            await presetRequest(`/presets/${encodeURIComponent(activePreset)}`, "PUT", { name });
+            await presetRequest(`/presets/${encodeURIComponent(activePreset)}`, "PUT", {name});
         } else if (action === "delete") {
-            if (!confirm(`'${activePreset}' 프리셋을 삭제하시겠습니까?`)) return;
             await presetRequest(`/presets/${encodeURIComponent(activePreset)}`, "DELETE");
         }
         committed = true;
         const refreshed = await refreshSettings();
-        const message = refreshed
-            ? `활성 프리셋: ${activePreset}`
-            : "프리셋 작업 완료 · 설정 동기화 실패";
-        showTemporaryStatus(status, message);
+        showTemporaryStatus(status, refreshed ? `활성 프리셋: ${activePreset}` : "프리셋 작업 완료 · 설정 동기화 실패");
     } catch (error) {
-        // 부분 성공 또는 응답 유실 이후 실제 서버 상태 재조회.
         const refreshed = await refreshSettings();
         const prefix = committed ? "프리셋 일부 작업 완료" : "프리셋 작업 확인 실패";
-        const suffix = refreshed ? "" : " · 설정 동기화 실패";
-        showTemporaryStatus(status, `${prefix}: ${error.message}${suffix}`, 7000);
+        showTemporaryStatus(status, `${prefix}: ${error.message}${refreshed ? "" : " · 설정 동기화 실패"}`, 7000);
     } finally {
         setSettingsBusy(false);
     }
@@ -383,14 +471,15 @@ async function loadConfig() {
         resizeVisiblePrompt();
         getInput("max_cache_size").value = config.cache.max_cache_size / (1024 * 1024);
         getInput("webp_quality").value = config.cache.webp_quality;
+        for (const id of SETTING_IDS) getInput(id).removeAttribute("aria-invalid");
         savedFields = Object.fromEntries(SETTING_IDS.map(id => [id, getInput(id).value]));
         savedCacheLimit = config.cache.max_cache_size;
         savedDimension = lastEditedDimension;
         updateCacheMeter();
         loaded = true;
-        statusElement.textContent = "";
+        setStatus(statusElement, "");
     } catch (error) {
-        statusElement.textContent = "설정 정보를 불러오지 못했습니다.";
+        setStatus(statusElement, "설정 정보를 불러오지 못했습니다.", "error");
         console.error("[Naify] 설정 조회 실패:", error);
     } finally {
         settingsReady = loaded && presetsReady;
@@ -439,7 +528,7 @@ function collectConfig() {
             negative_prompt: getInput("negative_prompt").value
         },
         cache: {
-            max_cache_size: (Number(getInput("max_cache_size").value) * 1024 * 1024),
+            max_cache_size: Math.round(Number(getInput("max_cache_size").value) * 1024 * 1024),
             webp_quality: Number(getInput("webp_quality").value)
         }
     };
@@ -447,9 +536,40 @@ function collectConfig() {
     return config;
 }
 
+/** 필수 수치 입력 및 서버 보정 대상 이외의 범위 검증. */
+function validateSettings() {
+    let invalid = null;
+    for (const id of SETTING_IDS) {
+        const input = getInput(id);
+        if (input.type !== "number") continue;
+        const value = input.valueAsNumber;
+        const integer = ["width", "height", "steps", "webp_quality"].includes(id);
+        const valid = input.value.trim() !== "" && Number.isFinite(value) &&
+            (!integer || Number.isSafeInteger(value)) &&
+            (id !== "max_cache_size" || (value > 0 && Number.isSafeInteger(Math.round(value * 1024 * 1024)))) &&
+            (id !== "webp_quality" || (value >= 1 && value <= 100));
+        input.setAttribute("aria-invalid", String(!valid));
+        if (!valid && invalid === null) invalid = input;
+    }
+
+    return invalid;
+}
+
 /** 현재 설정 저장 및 서버 보정값 반영. */
 async function saveConfig() {
     if (settingsBusy || !settingsReady || countChangedFields() === 0) return;
+    const invalid = validateSettings();
+    if (invalid) {
+        const tab = ["max_cache_size", "webp_quality"].includes(invalid.id) ? "cache" : "settings";
+        selectTab(tab);
+        if (tab === "settings") {
+            collapsedSettings.delete("generation");
+            syncSettingsCollapse();
+        }
+        invalid.focus();
+        showTemporaryStatus(getInput("save-status"), "잘못된 숫자 입력값을 확인하세요.", 7000);
+        return;
+    }
     setSettingsBusy(true);
     const statusElement = getInput("save-status");
 
@@ -498,16 +618,16 @@ async function loadApiKeyStatus() {
         const data = await response.json();
 
         if (!data.configured) {
-            statusElement.textContent = "API 키가 등록되지 않았습니다.";
+            setStatus(statusElement, "API 키가 등록되지 않았습니다.", "warning");
         } else if (data.validation === "valid") {
-            statusElement.textContent = "API 키 인증이 확인되었습니다.";
+            setStatus(statusElement, "API 키 인증이 확인되었습니다.", "success");
         } else if (data.validation === "invalid") {
-            statusElement.textContent = "API 키가 유효하지 않습니다. 새 키를 등록하세요.";
+            setStatus(statusElement, "API 키가 유효하지 않습니다. 새 키를 등록하세요.", "error");
         } else {
-            statusElement.textContent = "API 키가 등록되어 있지만 인증을 확인하지 못했습니다.";
+            setStatus(statusElement, "API 키가 등록되어 있지만 인증을 확인하지 못했습니다.", "warning");
         }
     } catch (error) {
-        statusElement.textContent = "API 키 등록 상태를 확인하지 못했습니다.";
+        setStatus(statusElement, "API 키 등록 상태를 확인하지 못했습니다.", "error");
         console.error("[Naify] API 키 상태 조회 실패:", error);
     }
 }
@@ -574,6 +694,7 @@ let galleryImages = [];
 let galleryRenderedCount = 0;
 let galleryTargetCount = 0;
 let galleryAppending = false;
+let reusableCacheItems = new Map();
 let galleryObserver = null;
 const MIN_CACHE_CELL_WIDTH = 72;
 const COMPACT_CACHE_CELL_WIDTH = 64;
@@ -703,7 +824,7 @@ function renderVisibleCache() {
     if (key !== galleryRenderKey && key !== galleryPendingKey) {
         renderCacheGallery(images, key);
     } else if (key === galleryRenderKey && galleryPendingKey === null) {
-        finishedLiveCard = null;
+        finishedLiveCards.clear();
         syncGalleryRegeneration();
     }
 }
@@ -711,7 +832,7 @@ function renderVisibleCache() {
 /** 썸네일과 상세창의 공통 조작 상태 갱신. */
 function syncCacheItem(item) {
     const id = item.dataset.imageId;
-    const busy = regeneratingImages.has(id) || deletingImages.has(id) || clearingCache || queueState.active?.id === id;
+    const busy = !queueConnected || updateRestarting || regeneratingImages.has(id) || deletingImages.has(id) || clearingCache || queueState.active?.id === id;
     item.hidden = liveCard?.dataset.liveId === id;
     const unavailable = unavailableRegeneration.get(id) === item.dataset.imageUrl;
     item.classList.toggle("regenerating", regeneratingImages.has(id));
@@ -725,7 +846,7 @@ function syncGalleryRegeneration() {
     for (const item of getInput("cache-gallery").querySelectorAll("figure[data-image-id]")) {
         syncCacheItem(item);
     }
-    getInput("clear-cache").disabled = clearingCache || regeneratingImages.size > 0 || deletingImages.size > 0;
+    getInput("clear-cache").disabled = !queueConnected || updateRestarting || clearingCache || regeneratingImages.size > 0 || deletingImages.size > 0;
 }
 
 /** 선택 이미지와 정렬된 갤러리 순서의 탐색 상태 동기화. */
@@ -777,6 +898,8 @@ function createCacheActionIcon(action) {
     svg.setAttribute("aria-hidden", "true");
     const paths = action === "delete"
         ? ["M3 6h18", "M9 6V4h6v2", "M5 6l1 15h12l1-15", "M10 10v7", "M14 10v7"]
+        : action === "close" ? ["M6 6l12 12", "M18 6 6 18"]
+        : action === "chevron" ? ["m6 9 6 6 6-6"]
         : action === "create" ? ["M12 5v14", "M5 12h14"]
         : action === "rename" ? ["M4 20l4-1L20 7l-4-4L4 15Z", "M13 6l4 4"]
         : ["M20 4v7h-7", "M20 11a8 8 0 1 0-2.9 7.2"];
@@ -810,9 +933,10 @@ function createCacheActionButton(image, action) {
 
 /** 이미지와 독립된 세 개의 캐시 조작 버튼 구성. */
 function createCacheImageElement(image) {
-    const item = finishedLiveCard?.dataset.liveId === image.id ? finishedLiveCard : document.createElement("figure");
-    if (item === finishedLiveCard) {
-        finishedLiveCard = null;
+    const completed = finishedLiveCards.get(image.id);
+    const item = completed ?? document.createElement("figure");
+    if (completed) {
+        finishedLiveCards.delete(image.id);
         item.replaceChildren();
         delete item.dataset.liveId;
         item.className = "cache-generation-finished";
@@ -851,7 +975,7 @@ function createCacheImageElement(image) {
 
 // 단일 활성 생성 카드와 최신 프리뷰 객체 URL.
 let liveCard = null;
-let finishedLiveCard = null;
+const finishedLiveCards = new Map();
 let liveToken = null;
 let livePreviewRevision = 0;
 let livePreviewUrl = null;
@@ -897,7 +1021,8 @@ function createLiveGenerationCard(active) {
         button.disabled = true;
         actions.appendChild(button);
     }
-    item.append(preview, progress, actions);
+    preview.appendChild(progress);
+    item.append(preview, actions);
 
     return item;
 }
@@ -910,7 +1035,10 @@ async function loadLivePreview(revision, token) {
         const response = await fetch("/generation/preview/" + revision, {
             cache:"no-store", headers:{"X-Naify-Action":"read-preview"}
         });
-        if (!response.ok) return;
+        if (!response.ok) {
+            if (requestId === livePreviewRequest && token === liveToken) livePreviewRevision = 0;
+            return;
+        }
         const blob = await response.blob();
         if (requestId !== livePreviewRequest || token !== liveToken || !liveCard) return;
         url = URL.createObjectURL(blob);
@@ -927,6 +1055,7 @@ async function loadLivePreview(revision, token) {
         url = null;
     } catch (error) {
         // 중간 프레임 오류의 최종 이미지 생성과 분리.
+        if (requestId === livePreviewRequest && token === liveToken) livePreviewRevision = 0;
         console.debug("[Naify] 프리뷰 조회 실패");
     } finally {
         if (url !== null) URL.revokeObjectURL(url);
@@ -939,7 +1068,7 @@ function syncLiveGeneration() {
     if (currentTab !== "cache" || !active) return;
     const token = active.id + ":" + active.started_at;
     if (token !== liveToken) {
-        clearLiveGeneration();
+        preserveFinishedLiveCard();
         liveToken = token;
         liveCard = createLiveGenerationCard(active);
         getInput("cache-gallery").prepend(liveCard);
@@ -959,15 +1088,22 @@ function syncLiveGeneration() {
     }
 }
 
-/** 완료 또는 실패 시 기존 캐시 복원 및 성공 카드 재사용. */
-function settleLiveGeneration(images) {
-    if (!liveCard || queueState.active) return;
-    const id = liveCard.dataset.liveId;
-    const cached = images.find(image => image.id === id);
-    if (cached) {
-        finishedLiveCard = liveCard;
+/** 작업 전환 시 이전 카드 보존 및 프리뷰 자원 해제. */
+function preserveFinishedLiveCard() {
+    if (liveCard) {
+        finishedLiveCards.set(liveCard.dataset.liveId, liveCard);
+        if (finishedLiveCards.size > 48) finishedLiveCards.delete(finishedLiveCards.keys().next().value);
     }
     clearLiveGeneration();
+}
+
+/** 완료된 작업의 카드와 서버 캐시 목록 동기화. */
+function settleLiveGeneration(images) {
+    if (!queueState.active && liveCard) preserveFinishedLiveCard();
+    const ids = new Set(images.map(image => image.id));
+    for (const id of finishedLiveCards.keys()) {
+        if (!ids.has(id)) finishedLiveCards.delete(id);
+    }
     syncRegenerationButtons();
 }
 
@@ -980,9 +1116,10 @@ function resetCacheGallery(preserveLive = false) {
     galleryRenderedCount = 0;
     galleryTargetCount = 0;
     galleryAppending = false;
+    reusableCacheItems.clear();
     if (!preserveLive) {
         clearLiveGeneration();
-        finishedLiveCard = null;
+        finishedLiveCards.clear();
     }
     const gallery = getInput("cache-gallery");
     if (preserveLive && liveCard) gallery.replaceChildren(liveCard);
@@ -1011,11 +1148,18 @@ async function appendCacheGallery() {
         while (galleryRenderedCount < galleryTargetCount) {
             if (version !== cacheRenderVersion || currentTab !== "cache") return;
             const end = Math.min(galleryTargetCount, galleryRenderedCount + CACHE_RENDER_BATCH);
-            const fragment = document.createDocumentFragment();
+            let index = galleryRenderedCount;
             for (const image of galleryImages.slice(galleryRenderedCount, end)) {
-                fragment.appendChild(createCacheImageElement(image));
+                const reusable = reusableCacheItems.get(image.id);
+                const useExisting = reusable && reusable.dataset.imageUrl === getCacheImageUrl(image) && !finishedLiveCards.has(image.id);
+                const item = useExisting ? reusable : createCacheImageElement(image);
+                if (!useExisting && reusable) reusable.remove();
+                reusableCacheItems.delete(image.id);
+                syncCacheItem(item);
+                const position = gallery.children[index + (liveCard ? 1 : 0)] ?? null;
+                if (position !== item) gallery.insertBefore(item, position);
+                index += 1;
             }
-            gallery.appendChild(fragment);
             galleryRenderedCount = end;
             if (galleryRenderedCount < galleryTargetCount) await afterCachePaint();
         }
@@ -1026,7 +1170,9 @@ async function appendCacheGallery() {
             galleryPendingKey = null;
             syncGalleryMore();
             syncGalleryRegeneration();
-            finishedLiveCard = null;
+            finishedLiveCards.clear();
+            for (const item of reusableCacheItems.values()) item.remove();
+            reusableCacheItems.clear();
             // 화면 안에 계속 남아 있는 더 보기 버튼의 다음 묶음 감지.
             if (galleryObserver && !getInput("cache-load-more").hidden) {
                 galleryObserver.unobserve(getInput("cache-load-more"));
@@ -1040,17 +1186,28 @@ async function appendCacheGallery() {
 function renderCacheGallery(images, key) {
     const gallery = getInput("cache-gallery");
     const previousCount = galleryRenderedCount;
-    resetCacheGallery(true);
+    const existing = new Map(Array.from(gallery.querySelectorAll("figure[data-image-id]"), item => [item.dataset.imageId, item]));
+    // 기존 노드의 유지 및 이전 분할 렌더링 무효화.
+    cacheRenderVersion += 1;
+    galleryRenderKey = null;
+    galleryAppending = false;
+    galleryRenderedCount = 0;
+    reusableCacheItems = existing;
+    gallery.querySelector(":scope > p")?.remove();
     galleryPendingKey = key;
     galleryImages = images;
     galleryTargetCount = Math.min(images.length, Math.max(CACHE_PAGE_SIZE, previousCount));
     if (images.length === 0) {
+        finishedLiveCards.clear();
+        for (const item of reusableCacheItems.values()) item.remove();
+        reusableCacheItems.clear();
         const empty = document.createElement("p");
         empty.textContent = "저장된 캐시 이미지가 없습니다.";
         empty.hidden = liveCard !== null;
         gallery.appendChild(empty);
         galleryRenderKey = key;
         galleryPendingKey = null;
+        syncGalleryMore();
         return;
     }
     appendCacheGallery();
@@ -1077,7 +1234,7 @@ async function loadCacheGallery() {
     const version = ++cacheGalleryVersion;
     const statusElement = getInput("cache-status");
     let refreshed = false;
-    if (!cacheImagesLoaded) statusElement.textContent = "캐시 목록을 불러오는 중...";
+    if (!cacheImagesLoaded) setStatus(statusElement, "캐시 목록을 불러오는 중...");
     await afterCachePaint();
     if (version !== cacheGalleryVersion || currentTab !== "cache") {
         const superseded = null;
@@ -1107,8 +1264,7 @@ async function loadCacheGallery() {
                 && Number.isFinite(image.size) && Number.isFinite(image.modified_at));
         if (!valid) throw new Error("잘못된 캐시 응답");
 
-        const sizeMB = (data.cache_size / (1024 * 1024)).toFixed(2);
-        statusElement.textContent = `저장된 이미지 ${data.image_count}개 · 사용 용량 ${sizeMB} MB`;
+        setStatus(statusElement, `저장된 이미지 ${data.image_count}개`);
         cacheImages = data.images;
         settleLiveGeneration(cacheImages);
         cacheImagesLoaded = true;
@@ -1137,7 +1293,7 @@ async function loadCacheGallery() {
                 getInput("copy-metadata").disabled = true;
                 getInput("image-metadata").textContent = "캐시에 이미지가 없습니다.";
                 syncRegenerationButtons();
-                getInput("image-dialog-status").textContent = "캐시에 이미지가 없습니다.";
+                setStatus(getInput("image-dialog-status"), "캐시에 이미지가 없습니다.", "warning");
             }
         }
         refreshed = true;
@@ -1146,7 +1302,7 @@ async function loadCacheGallery() {
             const superseded = null;
             return superseded;
         }
-        statusElement.textContent = "캐시 목록을 불러오지 못했습니다.";
+        setStatus(statusElement, "캐시 목록을 불러오지 못했습니다.", "error");
         if (!queueState.active) {
             clearLiveGeneration();
             syncGalleryRegeneration();
@@ -1177,7 +1333,7 @@ function setRegenerationButtonsDisabled(disabled) {
 function syncRegenerationButtons() {
     const id = selectedCacheImage?.id;
     const exists = id !== undefined && cacheImages.some(image => image.id === id);
-    const busy = clearingCache || regeneratingImages.has(id) || deletingImages.has(id) || queueState.active?.id === id;
+    const busy = !queueConnected || updateRestarting || clearingCache || regeneratingImages.has(id) || deletingImages.has(id) || queueState.active?.id === id;
     const disabled = !exists || busy || !selectedImageRegenerable;
     setRegenerationButtonsDisabled(disabled);
     getInput("image-delete").disabled = !exists || busy;
@@ -1197,7 +1353,7 @@ async function showImageDialog(image) {
     getInput("image-time").textContent = date.toLocaleTimeString("ko-KR");
     getInput("image-size").textContent = (image.size / 1024).toFixed(1) + " KB";
     clearTimeout(statusTimers.get(getInput("image-dialog-status")));
-    getInput("image-dialog-status").textContent = "재생성 정보 확인 중...";
+    setStatus(getInput("image-dialog-status"), "재생성 정보 확인 중...");
     syncRegenerationButtons();
     syncImageNavigation();
     getInput("image-metadata").textContent = "조회 중...";
@@ -1219,12 +1375,12 @@ async function showImageDialog(image) {
             ? JSON.stringify(data.metadata, null, 2) : "생성 당시 정보가 없습니다.";
         getInput("copy-metadata").disabled = !selectedImageRegenerable;
         syncRegenerationButtons();
-        getInput("image-dialog-status").textContent = regeneratingImages.has(imageId)
+        setStatus(getInput("image-dialog-status"), regeneratingImages.has(imageId)
             ? "재생성 대기 또는 진행 중..."
-            : data.available ? "" : "이 이미지에는 Naify 재생성 정보가 없습니다.";
+            : data.available ? "" : "이 이미지에는 Naify 재생성 정보가 없습니다.", data.available ? "neutral" : "warning");
     } catch (error) {
         if (version === imageDialogVersion && selectedCacheImage?.id === imageId) {
-            getInput("image-dialog-status").textContent = "재생성 정보를 읽지 못했습니다.";
+            setStatus(getInput("image-dialog-status"), "재생성 정보를 읽지 못했습니다.", "error");
             getInput("image-metadata").textContent = "메타데이터 조회 실패";
         }
     }
@@ -1233,7 +1389,7 @@ async function showImageDialog(image) {
 /** 갤러리 및 상세창의 공통 이미지 재생성 요청. */
 async function regenerateImage(image, mode) {
     const imageId = image.id;
-    if (clearingCache || regeneratingImages.has(imageId) || deletingImages.has(imageId)
+    if (!queueConnected || updateRestarting || clearingCache || regeneratingImages.has(imageId) || deletingImages.has(imageId)
         || queueState.active?.id === imageId || unavailableRegeneration.get(imageId) === getCacheImageUrl(image)) return;
 
     const status = getInput("image-dialog-status");
@@ -1241,8 +1397,8 @@ async function regenerateImage(image, mode) {
     regeneratingImages.add(imageId);
     syncRegenerationButtons();
     const pending = imageId.slice(0, 6) + " · 재생성 대기 또는 진행 중...";
-    galleryStatus.textContent = pending;
-    if (selectedCacheImage?.id === imageId) status.textContent = "재생성 대기 또는 진행 중...";
+    setStatus(galleryStatus, pending);
+    if (selectedCacheImage?.id === imageId) setStatus(status, "재생성 대기 또는 진행 중...");
     let receivedResponse = false;
     try {
         const response = await fetch(`/cache/image/${encodeURIComponent(imageId)}/regenerate/${mode}`, {
@@ -1294,7 +1450,7 @@ async function regenerateSelectedImage(mode) {
 /** 갤러리와 상세창의 공통 개별 삭제 및 목록 갱신. */
 async function deleteCachedImage(image) {
     const imageId = image.id;
-    if (clearingCache || deletingImages.has(imageId) || regeneratingImages.has(imageId) || queueState.active?.id === imageId) return;
+    if (!queueConnected || updateRestarting || clearingCache || deletingImages.has(imageId) || regeneratingImages.has(imageId) || queueState.active?.id === imageId) return;
     deletingImages.add(imageId);
     syncRegenerationButtons();
     const status = getInput("cache-action-status");
@@ -1325,11 +1481,9 @@ async function deleteCachedImage(image) {
 
 /** 사용자 확인 후 전체 캐시 삭제. */
 async function clearAllCache() {
-    if (clearingCache || regeneratingImages.size || deletingImages.size) return;
-    const confirmed = confirm("캐시 이미지들을 모두 삭제하시겠습니까?\n삭제된 이미지는 다음 요청 시 다시 생성됩니다.");
-    if (!confirmed) {
-        return;
-    }
+    if (!queueConnected || updateRestarting || clearingCache || regeneratingImages.size || deletingImages.size) return;
+    const confirmed = await askAction("캐시 전체 삭제", "캐시 이미지들을 모두 삭제하시겠습니까?\n삭제된 이미지는 다음 요청 시 다시 생성됩니다.", {danger:true, confirm:"전체 삭제"});
+    if (!confirmed || clearingCache || regeneratingImages.size || deletingImages.size || !queueConnected || updateRestarting) return;
 
     const statusElement = getInput("cache-action-status");
     clearingCache = true;
@@ -1366,11 +1520,9 @@ async function clearAllCache() {
 // 07. 생성 요청 및 로그 영역 조작.
 /** 현재 생성 작업을 제외한 대기 요청 취소. */
 async function cancelPendingGenerationRequests() {
-    if (cancelBusy || !queueConnected || queueState.count === 0) return;
-    const confirmed = confirm(
-        "대기 중인 이미지 생성 요청을 모두 취소하시겠습니까?\n현재 생성 중인 이미지는 계속 처리됩니다."
-    );
-    if (!confirmed) return;
+    if (cancelBusy || !queueConnected || updateRestarting || queueState.count === 0) return;
+    const confirmed = await askAction("대기 요청 취소", "대기 중인 이미지 생성 요청을 모두 취소하시겠습니까?\n현재 생성 중인 이미지는 계속 처리됩니다.", {danger:true, confirm:"대기 취소"});
+    if (!confirmed || cancelBusy || !queueConnected || updateRestarting || queueState.count === 0) return;
 
     const statusElement = getInput("cancel-pending-status");
     cancelBusy = true;
@@ -1437,7 +1589,7 @@ let cancelBusy = false;
 
 /** 연결 상태와 대기 요청 존재 여부에 따른 취소 버튼 갱신. */
 function syncCancelButton() {
-    getInput("cancel-pending-button").disabled = cancelBusy || !queueConnected || queueState.count === 0;
+    getInput("cancel-pending-button").disabled = cancelBusy || !queueConnected || updateRestarting || queueState.count === 0;
 }
 
 /** 서버의 생성 시작 시각을 기준으로 경과 시간 표시. */
@@ -1455,7 +1607,7 @@ function renderGenerationQueue() {
     const summary = getInput("generation-queue-summary");
     const active = queueState.active;
     const count = Math.max(0, queueState.count);
-    summary.textContent = "생성 중 " + (active ? 1 : 0) + " · 대기 " + count;
+    summary.textContent = active ? "생성 진행 중" : count ? "생성 대기" : "유휴 상태";
     getInput("overview-active").textContent = active ? "1" : "0";
     getInput("overview-waiting").textContent = String(count);
     syncCancelButton();
@@ -1563,7 +1715,7 @@ function renderServerLog(event) {
     }
 
     if (Number.isSafeInteger(id) && id > 0) lastRenderedId = id;
-    if (getInput("log-autoscroll").checked) output.scrollTop = output.scrollHeight;
+    if (currentTab === "logs" && getInput("log-autoscroll").checked) output.scrollTop = output.scrollHeight;
 }
 
 /** 기존 로그 형식을 보존하는 메시지 유형 분류. */
@@ -1626,12 +1778,15 @@ function receiveQueueSnapshot(event) {
     }
 
     const previousActive = queueState.active;
+    const reconnected = !queueConnected;
     queueConnected = true;
     queueState = snapshot;
     renderGenerationQueue();
     syncLiveGeneration();
+    if (reconnected) syncRegenerationButtons();
 
-    const finished = previousActive !== null && snapshot.active === null;
+    const finished = previousActive !== null && (snapshot.active === null ||
+        previousActive.id !== snapshot.active.id || previousActive.started_at !== snapshot.active.started_at);
     if (finished || (lastCacheRevision !== null && snapshot.cache_revision !== lastCacheRevision)) {
         loadCacheGallery();
     }
@@ -1677,6 +1832,8 @@ function connectServerLogs() {
 let updateBusy = false;
 let updateAvailable = false;
 let updateRestarting = false;
+let updateProgressTimer = null;
+let updateProgressToken = 0;
 
 /** 시작 시 최신 빌드 자동 확인 및 수동 재확인 지원. */
 async function checkForUpdate() {
@@ -1689,7 +1846,7 @@ async function checkForUpdate() {
     updateAvailable = false;
     install.hidden = true;
     check.disabled = true;
-    status.textContent = "업데이트 확인 중...";
+    setStatus(status, "업데이트 확인 중...");
     try {
         const response = await fetch("/update", {cache:"no-store"});
         if (!response.ok) throw new Error(await getResponseError(response));
@@ -1702,12 +1859,12 @@ async function checkForUpdate() {
         getInput("update-version").textContent = "Naify · " + data.current;
         updateAvailable = data.available === true;
         install.hidden = !updateAvailable;
-        status.textContent = updateAvailable
+        setStatus(status, updateAvailable
             ? "새 빌드 " + data.latest + " · " + (data.size / 1024 / 1024).toFixed(1) + " MB"
-            : "최신 빌드 사용 중";
+            : "최신 빌드 사용 중", updateAvailable ? "success" : "neutral");
     } catch (error) {
         panel.hidden = false;
-        status.textContent = "업데이트 확인 실패 · 다시 확인 가능";
+        setStatus(status, "업데이트 확인 실패 · 다시 확인 가능", "warning");
     } finally {
         updateBusy = false;
         check.disabled = false;
@@ -1715,11 +1872,36 @@ async function checkForUpdate() {
     }
 }
 
+/** 실제 서버 다운로드 바이트에 따른 진행률 표시. */
+async function pollUpdateProgress(token) {
+    if (token !== updateProgressToken) return;
+    const progress = getInput("update-progress");
+    const status = getInput("update-status");
+    try {
+        const response = await fetch("/update/progress", {cache:"no-store"});
+        if (!response.ok) throw new Error("Progress unavailable");
+        const data = await response.json();
+        if (token !== updateProgressToken) return;
+        if (data.stage === "downloading" && Number.isFinite(data.received) && data.total > 0) {
+            const percent = Math.max(0, Math.min(100, data.received / data.total * 100));
+            progress.value = percent;
+            setStatus(status, "다운로드 중 · " + percent.toFixed(1) + "%");
+        } else if (data.stage === "verifying") {
+            progress.value = 100;
+            setStatus(status, "무결성 검증 중...");
+        }
+    } catch (error) {
+        // 진행률 조회 실패와 설치 요청 결과의 분리.
+    } finally {
+        if (token === updateProgressToken) updateProgressTimer = setTimeout(() => pollUpdateProgress(token), 500);
+    }
+}
+
 /** 검증 다운로드 후 기존 안전 종료 및 재실행 요청. */
 async function installUpdate() {
     if (updateBusy || !updateAvailable || updateRestarting) return;
-    if (settingsBusy || countChangedFields() > 0) {
-        getInput("update-status").textContent = "설정 저장 또는 되돌리기 후 업데이트 가능";
+    if (!settingsReady || settingsBusy || countChangedFields() > 0) {
+        setStatus(getInput("update-status"), "설정 저장 또는 되돌리기 후 업데이트 가능", "warning");
         return;
     }
     updateBusy = true;
@@ -1729,7 +1911,12 @@ async function installUpdate() {
     install.disabled = true;
     check.disabled = true;
     setSettingsBusy(true);
-    status.textContent = "다운로드 및 무결성 검증 중...";
+    setStatus(status, "다운로드 및 무결성 검증 중...");
+    const progress = getInput("update-progress");
+    progress.hidden = false;
+    progress.removeAttribute("value");
+    const token = ++updateProgressToken;
+    pollUpdateProgress(token);
     try {
         const response = await fetch("/update/install", {
             method:"POST", headers:{"X-Naify-Action":"install-update"}
@@ -1737,10 +1924,16 @@ async function installUpdate() {
         if (!response.ok) throw new Error(await getResponseError(response));
         updateRestarting = true;
         closeServerLogs();
-        status.textContent = "대기열 완료 후 자동 재실행 · 새 Manager가 열리면 이 탭을 닫아주세요.";
+        syncRegenerationButtons();
+        syncCancelButton();
+        progress.value = 100;
+        setStatus(status, "대기열 완료 후 자동 재실행 · 새 Manager가 열리면 이 탭을 닫아주세요.", "success");
     } catch (error) {
-        status.textContent = "업데이트 실패: " + error.message;
+        setStatus(status, "업데이트 실패: " + error.message, "error");
+        progress.hidden = true;
     } finally {
+        updateProgressToken += 1;
+        clearTimeout(updateProgressTimer);
         updateBusy = false;
         if (!updateRestarting) {
             install.disabled = false;
@@ -1756,11 +1949,16 @@ window.addEventListener("pageshow", (event) => {
     if (event.persisted) connectServerLogs();
 });
 
+initializeActionDialog();
 initializeTabs();
 initializePromptTabs();
 initializeSettingsCollapse();
 getInput("swap-resolution").addEventListener("click", swapResolution);
-for (const id of SETTING_IDS) getInput(id).addEventListener("input", syncDirtyState);
+for (const id of SETTING_IDS) getInput(id).addEventListener("input", () => {
+    getInput(id).removeAttribute("aria-invalid");
+    syncDirtyState();
+});
+new ResizeObserver(updateSaveSpace).observe(getInput("save-button").closest(".save-actions"));
 getInput("revert-settings").addEventListener("click", revertSettings);
 getInput("reload-settings").addEventListener("click", async () => {
     if (settingsBusy) return;
@@ -1813,6 +2011,9 @@ getInput("image-delete").addEventListener("click", () => {
     if (selectedCacheImage) deleteCachedImage(selectedCacheImage);
 });
 for (const [id, action] of [
+    ["action-close", "close"],
+    ["image-dialog-close", "close"],
+    ["update-check", "original"],
     ["preset-create", "create"],
     ["preset-rename", "rename"],
     ["preset-delete", "delete"],
