@@ -3,14 +3,17 @@
 import asyncio
 import json
 import re
+import sys
 import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from pathlib import Path
 from typing import Any
 from urllib.parse import unquote_plus
 
 import fastapi
+import httpx
 from fastapi import Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,7 +21,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from core import naify_api_work, naify_cache, naify_image_fetcher
+from core import naify_api_work, naify_cache, naify_image_fetcher, naify_updater
 from core.naify_config import (
     NaifyConfig, NaifyConfigStore, NaifySecrets,
     load_config_store, load_secrets, save_config_store, save_secrets
@@ -631,6 +634,57 @@ async def get_image(prompt: str, char1: str = "", char2: str = "", char3: str = 
     return requested_webp
 
 
+@app.get("/update")
+def get_update_status() -> dict[str, Any]:
+    """현재 개발 빌드 및 최신 업데이트 확인."""
+    current = naify_updater.get_current_build()
+    response: dict[str, Any] = {"supported": current is not None, "available": False}
+    if current is None:
+        return response
+    response["current"] = current.commit[:7]
+    try:
+        update = naify_updater.check_for_update(current)
+    except (httpx.HTTPError, ValueError) as exc:
+        raise fastapi.HTTPException(status_code=502, detail="Update check failed") from exc
+
+    if update is not None:
+        response.update({
+            "available": True, "latest": update.build.commit[:7], "size": update.size
+        })
+
+    return response
+
+
+@app.post("/update/install")
+def install_update(request: Request) -> dict[str, str]:
+    """고정 업데이트 채널 다운로드 및 안전 종료 요청."""
+    verify_manager_request(request, "install-update")
+    current = naify_updater.get_current_build()
+    if current is None:
+        raise fastapi.HTTPException(status_code=409, detail="Automatic update unavailable")
+    with track_active_request(app, shutdown_status_code=409):
+        if not naify_updater.update_lock.acquire(blocking=False):
+            raise fastapi.HTTPException(status_code=409, detail="Update already in progress")
+        try:
+            if naify_updater.pending_update is not None:
+                raise fastapi.HTTPException(status_code=409, detail="Update already staged")
+            update = naify_updater.check_for_update(current)
+            if update is None:
+                raise fastapi.HTTPException(status_code=409, detail="No newer build available")
+            print_log(content=f"Update | downloading {update.build.commit[:7]}")
+            plan = naify_updater.download_update(update, Path(sys.executable).resolve())
+            naify_updater.pending_update = plan
+            begin_shutdown(request.app, "Shutdown | update ready")
+        except (httpx.HTTPError, ValueError) as exc:
+            raise fastapi.HTTPException(status_code=502, detail="Update download or verification failed") from exc
+        finally:
+            naify_updater.update_lock.release()
+
+    response = {"message": "Update verified; restarting after queued requests"}
+
+    return response
+
+
 @app.post("/shutdown")
 def request_shutdown(request: Request) -> dict[str, str]:
     """외부 제어용 Manager 안전 종료 요청 처리."""
@@ -645,3 +699,4 @@ def request_shutdown(request: Request) -> dict[str, str]:
 
 if __name__ == "__main__":
     run_server(app)
+    naify_updater.launch_pending_update()

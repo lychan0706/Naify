@@ -4,13 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Naify Manager</title>
-    <link rel="stylesheet" href="/static/style.css?v=live-gallery-1">
+    <link rel="stylesheet" href="/static/style.css?v=auto-update-1">
 </head>
 <body>
     <header class="page-header">
         <div class="brand-row">
             <div><h1>Naify <span>Manager</span></h1><p class="manager-close-hint">Manager 탭을 닫으면 Naify가 자동으로 종료됩니다.</p></div>
             <span id="log-connection-status" class="log-connection-status disconnected" role="status">● 연결 중...</span>
+        </div>
+        <div class="update-panel" id="update-panel" hidden>
+            <div class="update-copy">
+                <strong id="update-version">Naify</strong>
+                <span id="update-status" role="status" aria-live="polite"></span>
+            </div>
+            <button type="button" id="update-check" class="secondary-button">업데이트 확인</button>
+            <button type="button" id="update-install" hidden>업데이트 및 재시작</button>
         </div>
         <div class="overview-grid">
             <div class="overview-card"><span>생성 중</span><strong id="overview-active">—</strong></div>
@@ -244,6 +252,6 @@
         <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
         <button type="button" id="save-button" disabled>설정 저장</button>
     </div>
-    <script src="/static/manager.js?v=live-gallery-1" defer></script>
+    <script src="/static/manager.js?v=auto-update-1" defer></script>
 </body>
 </html>

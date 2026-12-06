@@ -1640,6 +1640,7 @@ function receiveQueueSnapshot(event) {
 
 /** 실시간 로그 및 대기열 상태 SSE 연결. */
 function connectServerLogs() {
+    if (updateRestarting) return;
     closeServerLogs();
     const status = getInput("log-connection-status");
     const stream = new EventSource("/logs/stream");
@@ -1672,7 +1673,84 @@ function connectServerLogs() {
     };
 }
 
-// 10. 화면 초기화 및 이벤트 연결.
+// 10. Windows 개발 빌드 업데이트 관리.
+let updateBusy = false;
+let updateAvailable = false;
+let updateRestarting = false;
+
+/** 시작 시 최신 빌드 자동 확인 및 수동 재확인 지원. */
+async function checkForUpdate() {
+    if (updateBusy || updateRestarting) return;
+    const panel = getInput("update-panel");
+    const status = getInput("update-status");
+    const check = getInput("update-check");
+    const install = getInput("update-install");
+    updateBusy = true;
+    updateAvailable = false;
+    install.hidden = true;
+    check.disabled = true;
+    status.textContent = "업데이트 확인 중...";
+    try {
+        const response = await fetch("/update", {cache:"no-store"});
+        if (!response.ok) throw new Error(await getResponseError(response));
+        const data = await response.json();
+        if (data.supported !== true) {
+            panel.hidden = true;
+            return;
+        }
+        panel.hidden = false;
+        getInput("update-version").textContent = "Naify · " + data.current;
+        updateAvailable = data.available === true;
+        install.hidden = !updateAvailable;
+        status.textContent = updateAvailable
+            ? "새 빌드 " + data.latest + " · " + (data.size / 1024 / 1024).toFixed(1) + " MB"
+            : "최신 빌드 사용 중";
+    } catch (error) {
+        panel.hidden = false;
+        status.textContent = "업데이트 확인 실패 · 다시 확인 가능";
+    } finally {
+        updateBusy = false;
+        check.disabled = false;
+        install.disabled = !updateAvailable;
+    }
+}
+
+/** 검증 다운로드 후 기존 안전 종료 및 재실행 요청. */
+async function installUpdate() {
+    if (updateBusy || !updateAvailable || updateRestarting) return;
+    if (settingsBusy || countChangedFields() > 0) {
+        getInput("update-status").textContent = "설정 저장 또는 되돌리기 후 업데이트 가능";
+        return;
+    }
+    updateBusy = true;
+    const install = getInput("update-install");
+    const check = getInput("update-check");
+    const status = getInput("update-status");
+    install.disabled = true;
+    check.disabled = true;
+    setSettingsBusy(true);
+    status.textContent = "다운로드 및 무결성 검증 중...";
+    try {
+        const response = await fetch("/update/install", {
+            method:"POST", headers:{"X-Naify-Action":"install-update"}
+        });
+        if (!response.ok) throw new Error(await getResponseError(response));
+        updateRestarting = true;
+        closeServerLogs();
+        status.textContent = "대기열 완료 후 자동 재실행 · 새 Manager가 열리면 이 탭을 닫아주세요.";
+    } catch (error) {
+        status.textContent = "업데이트 실패: " + error.message;
+    } finally {
+        updateBusy = false;
+        if (!updateRestarting) {
+            install.disabled = false;
+            check.disabled = false;
+            setSettingsBusy(false);
+        }
+    }
+}
+
+// 11. 화면 초기화 및 이벤트 연결.
 window.addEventListener("pagehide", closeServerLogs);
 window.addEventListener("pageshow", (event) => {
     if (event.persisted) connectServerLogs();
@@ -1774,5 +1852,8 @@ getInput("cancel-pending-button").addEventListener("click", cancelPendingGenerat
 setSettingsBusy(true);
 refreshSettings().finally(() => setSettingsBusy(false));
 loadApiKeyStatus();
+getInput("update-check").addEventListener("click", checkForUpdate);
+getInput("update-install").addEventListener("click", installUpdate);
+checkForUpdate();
 connectServerLogs();
 enableLogResize();
