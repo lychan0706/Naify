@@ -819,3 +819,15 @@ button:disabled:hover { transform: none; }
     .settings-collapse-button[aria-expanded="true"] svg { transform: rotate(180deg); }
     .collapsible-settings-card.is-collapsed .settings-card-heading { margin-bottom: 0; }
 }
+
+/* 16. 프롬프트 내부 탭 및 내용 높이 고정 입력창. */
+.prompt-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; padding: 4px; background: var(--bg-input); border-radius: 7px; }
+.prompt-tabs button { background: transparent; color: var(--text-secondary); padding: 8px 6px; font-size: 13px; }
+.prompt-tabs button:hover { color: var(--text-primary); background: var(--bg-card); }
+.prompt-tabs button[aria-selected="true"] { background: #3e3e42; color: var(--accent-primary); }
+#prompt-fields .prompt-tabs { margin-bottom: 12px; }
+#prompt-fields textarea { min-height: 0; height: auto; resize: none; overflow-y: hidden; overflow-wrap: anywhere; line-height: 1.5; }
+.cache-load-more { display: block; width: 100%; margin-top: 12px; }
+.cache-action-button svg, .cache-toolbar-icon svg, .cache-action-legend svg, .image-dialog-regenerate svg {
+    display: block; flex: 0 0 auto; aspect-ratio: 1; max-width: 100%; overflow: visible;
+}

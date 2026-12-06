@@ -100,6 +100,27 @@ def run() -> None:
         assert page.locator("#preset-select option").evaluate_all("els => els.map(el => el.value)") == ["가나다", "나무", "alpha", "default", "other", "zeta"]
         expect(page.locator("#preset-select")).to_have_value("default")
         print("PASS: alphabetical preset sorting and selection")
+        base = page.locator("#base_prompt")
+        nega = page.locator("#negative_prompt")
+        expect(nega).to_be_hidden()
+        base.fill("one")
+        short_height = base.evaluate("el => el.clientHeight")
+        base.fill("one\ntwo\nthree\nfour")
+        assert base.evaluate("el => el.clientHeight") > short_height
+        page.locator("#prompt-tab-nega").click()
+        expect(base).to_be_hidden()
+        expect(nega).to_be_visible()
+        nega.fill("negative")
+        page.locator("#prompt-tab-base").click()
+        expect(base).to_have_value("one\ntwo\nthree\nfour")
+        page.locator("#prompt-tab-nega").click()
+        expect(nega).to_have_value("negative")
+        page.locator("#prompt-tab-base").click()
+        page.locator("#revert-settings").click()
+        expect(base).to_have_value("")
+        assert base.evaluate("el => el.clientHeight") == short_height
+        assert base.evaluate("el => getComputedStyle(el).resize") == "none"
+        print("PASS: prompt tabs, content height, input retention, revert")
         assert page.locator(".settings-grid > section").first.locator("#prompt-fields").count() == 1
         expect(page.locator("#prompt-toggle")).to_be_hidden()
         expect(page.locator("#generation-toggle")).to_be_hidden()
@@ -275,6 +296,23 @@ def run() -> None:
         expect(slider).to_have_value("4")
         assert page.locator("#cache-gallery").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 4
         print("PASS: mobile slider, responsive maximum and clamping")
+        IMAGES[:] = [
+            {"id": format(i, "064x"), "path": f"/cache/{i}.webp", "size": 1000 + i, "modified_at": i}
+            for i in range(2604)
+        ]
+        page.locator("#refresh-cache").click()
+        expect(page.locator("#cache-status")).to_contain_text("2604개")
+        expect(page.locator("#cache-gallery figure")).to_have_count(48)
+        assert page.locator("#cache-gallery svg").first.get_attribute("preserveAspectRatio") == "xMidYMid meet"
+        assert page.locator("#cache-gallery svg").first.evaluate("el => {const r=el.getBoundingClientRect(); return r.width > 0 && Math.abs(r.width-r.height)<1;}")
+        page.locator("#cache-load-more").click()
+        expect(page.locator("#cache-gallery figure")).to_have_count(96)
+        page.locator("#tab-logs").click()
+        expect(page.locator("#cache-gallery figure")).to_have_count(0)
+        page.locator("#tab-cache").click()
+        expect(page.locator("#cache-gallery figure")).to_have_count(48)
+        assert page.locator("#cache-load-more").is_visible()
+        print("PASS: 2604-image cache, bounded initial DOM, pagination, reentry and square icons")
         page.locator("#tab-logs").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors, errors

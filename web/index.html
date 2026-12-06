@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Naify Manager</title>
-    <link rel="stylesheet" href="/static/style.css?v=settings-layout-2">
+    <link rel="stylesheet" href="/static/style.css?v=gallery-prompt-1">
 </head>
 <body>
     <header class="page-header">
@@ -62,8 +62,16 @@
                 </button>
             </h2>
             <div class="settings-fields" id="prompt-fields">
-            <div><label for="base_prompt">기본 프롬프트:</label><br><textarea id="base_prompt" rows="8" cols="80"></textarea></div>
-            <div><label for="negative_prompt">네거티브 프롬프트:</label><br><textarea id="negative_prompt" rows="8" cols="80"></textarea></div>
+                <div class="prompt-tabs" role="tablist" aria-label="프롬프트 종류">
+                    <button type="button" role="tab" id="prompt-tab-base" aria-selected="true" aria-controls="prompt-panel-base">Base Prompt</button>
+                    <button type="button" role="tab" id="prompt-tab-nega" aria-selected="false" aria-controls="prompt-panel-nega" tabindex="-1">Nega Prompt</button>
+                </div>
+                <div id="prompt-panel-base" role="tabpanel" aria-labelledby="prompt-tab-base">
+                    <textarea id="base_prompt" aria-label="기본 프롬프트" rows="1"></textarea>
+                </div>
+                <div id="prompt-panel-nega" role="tabpanel" aria-labelledby="prompt-tab-nega" hidden>
+                    <textarea id="negative_prompt" aria-label="네거티브 프롬프트" rows="1"></textarea>
+                </div>
         
             </div>
         </section>
@@ -162,7 +170,8 @@
                 </div>
                 <p class="cache-action-legend muted"><span id="legend-original">원본 설정 재생성</span><span id="legend-current">현재 저장된 설정 재생성</span><span id="legend-delete">삭제</span></p>
                 <p id="cache-action-status" role="status"></p>
-                <div id="cache-gallery" class="cache-gallery" aria-live="polite"></div>
+                <div id="cache-gallery" class="cache-gallery"></div>
+                <button type="button" id="cache-load-more" class="secondary-button cache-load-more" hidden>더 보기</button>
                 </div>
             </section>
         </div>
@@ -232,6 +241,6 @@
         <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
         <button type="button" id="save-button" disabled>설정 저장</button>
     </div>
-    <script src="/static/manager.js?v=settings-layout-2" defer></script>
+    <script src="/static/manager.js?v=gallery-prompt-1" defer></script>
 </body>
 </html>
