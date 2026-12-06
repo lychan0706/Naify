@@ -298,8 +298,10 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 @keyframes cache-finished { from { opacity: .75; border-color: var(--color-success); } to { opacity: 1; border-color: var(--border-color); } }
 
 /* 테스트 생성의 독립 입력 및 결과 영역. */
-.test-intro, .test-cache-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.test-intro p, .test-cache-heading h2 { margin: 0; }
+.test-prompt-heading, .test-cache-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.test-prompt-heading { margin-bottom: var(--section-gap); }
+.test-prompt-heading h2, .test-cache-heading h2 { margin: 0; }
+#test-load-saved { min-height: 32px; font-size: 12px; padding-inline: 8px; }
 .test-workspace { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--section-gap); align-items: start; }
 .test-inputs { display: grid; gap: var(--section-gap); min-width: 0; }
 .test-inputs textarea { min-height: 54px; resize: vertical; overflow-y: auto; }
@@ -350,21 +352,21 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
     .test-cache-gallery { --cache-columns: 4; }
     #test-result-pinned .test-result-card { padding: 8px 10px; }
     #test-result-pinned h2 { font-size: 14px; margin-bottom: 4px; }
-    #test-result-pinned .test-result-preview { min-height: 0; height: clamp(56px, 19dvh, 190px); }
+    #test-result-pinned .test-result-preview { min-height: 0; height: clamp(56px, 16dvh, 180px); grid-template-rows: minmax(0,1fr); grid-template-columns: minmax(0,1fr); }
     #test-result-pinned .test-result-preview img { width: 100%; height: 100%; max-height: none; min-height: 0; }
     #test-result-pinned .test-result-preview p { font-size: 12px; padding: 4px; margin: 0; }
     #test-result-pinned #test-progress { height: 26px; margin-top: 4px; }
     #test-result-pinned #test-progress-elapsed { font-size: 13px; }
     #test-result-pinned #test-generate { min-height: 34px; margin-top: 6px; }
     #test-result-pinned #test-generation-status { margin: 4px 0 0; font-size: 12px; max-height: 36px; overflow-y: auto; }
-    .page-header { margin-bottom: 8px; max-height: 40dvh; }
+    .page-header { margin-bottom: 8px; max-height: 33dvh; }
     .dashboard-tabs { margin-bottom: 8px; }
     .generation-queue { margin-top: 6px; }
     .generation-queue-slots { max-height: 88px; }
 }
 @media (max-height: 520px) {
     body { padding-top: 8px; }
-    .page-header { max-height: 34dvh; margin-bottom: 4px; }
+    .page-header { max-height: 30dvh; margin-bottom: 4px; }
     .dashboard-tabs { margin-bottom: 4px; }
     .dashboard-tabs button { min-height: 30px; padding-block: 4px; }
     #test-result-pinned .test-result-preview { height: clamp(36px, 13dvh, 65px); }
@@ -373,7 +375,7 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
     #test-result-pinned #test-generate { min-height: 28px; margin-top: 4px; }
     #test-result-pinned #test-progress { height: 20px; }
 }
-@media (max-width: 480px) { .test-cache-gallery { --cache-columns: 2; margin-inline: 0; } .dashboard-tabs button { font-size: 12px; } .test-intro button { width: 100%; } }
+@media (max-width: 480px) { .test-cache-gallery { --cache-columns: 2; margin-inline: 0; } .dashboard-tabs button { font-size: 12px; } }
 
 /* 10. 반응형 레이아웃 및 모션 감소. */
 @media (min-width:900px) {

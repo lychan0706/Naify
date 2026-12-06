@@ -2186,7 +2186,7 @@ async function loadTestPreview(revision, token) {
     }
 }
 
-/** 공유 대기열에서 이 화면의 활성 테스트 요청 및 추가 대기 건수 표시. */
+/** 공유 대기열에서 이 화면의 활성 테스트 요청 표시. */
 function syncTestProgress() {
     const progress = getInput("test-progress");
     progress.hidden = testRequests.size === 0;
@@ -2213,7 +2213,7 @@ function syncTestProgress() {
     updateTestElapsed();
 }
 
-/** 기존 대기열과 동일한 경과 시간 및 추가 대기 건수 표시. */
+/** 기존 대기열과 동일한 경과 시간 표시. */
 function updateTestElapsed() {
     const active = queueState.active;
     if (!queueConnected || !testRequests.has(active?.test_token) || document.hidden) return;
