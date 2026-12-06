@@ -533,3 +533,37 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 @media (hover: none) { .cache-favorite-button { opacity: 1; } }
 
 .port-status { margin: 4px 0; font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+
+/* 실전 튜토리얼과 Q&A */
+.faq-dialog { width: min(94vw, 640px); }
+.faq-dialog details { border-bottom: 1px solid var(--border-color); padding: 10px 0; }
+.faq-dialog summary { cursor: pointer; font-weight: 600; }
+.faq-dialog details p { margin: 8px 0 0; }
+
+#onboarding { position: fixed; inset: 0; z-index: 200; pointer-events: none; }
+.onboarding-shade span { position: absolute; background: rgb(0 0 0 / 72%); pointer-events: auto; }
+#onboarding-outline { position: absolute; outline: 2px solid var(--accent-secondary); border-radius: 6px; }
+#onboarding-popup {
+    position: absolute; width: min(440px, calc(100vw - 24px));
+    pointer-events: auto; box-shadow: 0 8px 32px #0008;
+}
+#onboarding-popup h2 { margin-bottom: 6px; }
+#onboarding-popup p { margin: 6px 0; }
+#onboarding-popup a, .faq-dialog a { color: var(--accent-secondary); }
+#onboarding-popup[data-centered] { top: 50%; left: 50%; transform: translate(-50%, -50%); max-height: calc(100% - 24px); overflow: auto; }
+#onboarding-popup[data-finish] { text-align: center; }
+#onboarding-popup[data-finish] h2 { font-size: 28px; }
+#onboarding-popup .tutorial-application-grid { gap: 8px; }
+#onboarding-popup .tutorial-application-grid img { max-height: 165px; object-fit: contain; }
+#onboarding-stop { margin-top: 8px; }
+.onboarding-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#onboarding-arrow { position: absolute; left: var(--arrow-left, 50%); width: 12px; height: 12px; background: var(--bg-card); border: solid var(--accent-secondary); transform: translateX(-50%) rotate(45deg); }
+#onboarding-popup[data-side="below"] #onboarding-arrow { top: -7px; border-width: 1px 0 0 1px; }
+#onboarding-popup[data-side="above"] #onboarding-arrow { bottom: -7px; border-width: 0 1px 1px 0; }
+#onboarding-popup[data-limited] { overflow: auto; }
+#onboarding-popup[data-centered] #onboarding-arrow,
+#onboarding-popup[data-limited] #onboarding-arrow { display: none; }
+
+#log-alert { display: inline-block; color: var(--color-error); font-weight: 800; margin-left: 3px; }
+.server-log-output > [data-important="true"] { scroll-margin-block: 8px; }
+#log-error-help { color: var(--text-secondary); }

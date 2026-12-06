@@ -187,20 +187,17 @@ function initializeDialogDismissal() {
     });
 }
 
-/** 카드형 튜토리얼의 페이지 이동 및 원문 프롬프트 복사 이벤트 연결. */
+/** 카드형 튜토리얼의 페이지 이동 및 스와이프 이벤트 연결. */
 function initializeTutorial() {
     const dialog = getInput("tutorial-dialog");
     const pages = Array.from(dialog.querySelectorAll("[data-tutorial-page]"));
     const dots = Array.from(dialog.querySelectorAll("[data-tutorial-index]"));
     const scroller = getInput("tutorial-pages");
-    const status = getInput("tutorial-copy-status");
-    const prompt = getInput("tutorial-prompt");
-    tutorialPromptTemplate = prompt.value;
+    tutorialPromptTemplate = getInput("tutorial-prompt").value;
     applyImageOrigin();
     const next = getInput("tutorial-next");
     const prev = getInput("tutorial-prev");
     const done = getInput("tutorial-done");
-    const nextLabels = ["Naify 알아보기", "내 취향대로 꾸미기", "크랙과 연결하기", "더 알아보기"];
     let page = 0;
     let touchStart = null;
     const showPage = (index, animate = true) => {
@@ -220,18 +217,15 @@ function initializeTutorial() {
         prev.disabled = page === 0;
         next.hidden = page === pages.length - 1;
         done.hidden = page !== pages.length - 1;
-        if (!next.hidden) next.textContent = nextLabels[page];
         scroller.scrollTop = 0;
     };
     getInput("tutorial-open").addEventListener("click", () => {
         if (dialog.open) return;
-        showTemporaryStatus(status, "");
-        getInput("tutorial-prompt-details").open = false;
         showPage(0, false);
         dialog.showModal();
         scroller.scrollTop = 0;
     });
-    for (const id of ["tutorial-close", "tutorial-done", "tutorial-skip"]) {
+    for (const id of ["tutorial-close", "tutorial-done"]) {
         getInput(id).addEventListener("click", () => dialog.close());
     }
     prev.addEventListener("click", () => showPage(page - 1));
@@ -259,16 +253,227 @@ function initializeTutorial() {
         touchStart = null;
         if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.5) showPage(page + (dx < 0 ? 1 : -1));
     }, {passive: true});
-    getInput("tutorial-copy").addEventListener("click", async () => {
+    const copy = getInput("tutorial-copy");
+    getInput("tutorial-prompt").addEventListener("copy", () => {
+        if (onboardingStep === "integration") setTimeout(() => {
+            if (onboardingStep === "integration") showOnboardingStep("finish");
+        }, 0);
+    });
+    copy.addEventListener("click", async () => {
+        const prompt = getInput("tutorial-prompt");
+        const status = getInput("tutorial-copy-status");
+        copy.disabled = true;
         try {
             await navigator.clipboard.writeText(prompt.value);
-            showTemporaryStatus(status, "프롬프트 복사 완료! 크랙에 붙여넣어 주세요.");
+            if (onboardingStep === "integration") showOnboardingStep("finish");
         } catch (error) {
             getInput("tutorial-prompt-details").open = true;
             prompt.focus();
             prompt.select();
             showTemporaryStatus(status, "자동 복사 실패. 선택된 프롬프트를 직접 복사해 주세요.");
+        } finally {
+            copy.disabled = false;
         }
+    });
+}
+
+// 실전 튜토리얼은 기존 설정 화면의 입력과 저장 경로를 사용한다.
+const onboardingSteps = {
+    key: "1. NovelAI API 키 등록",
+    prompt: "2. 프롬프트 설정",
+    integration: "3. 크랙 연동",
+    finish: "이 탭을 닫지 마세요!"
+};
+const onboardingStorageKey = "naify.onboarding.seen";
+let onboardingStep = null;
+let onboardingTarget = null;
+let onboardingPromptDraft = null;
+let onboardingFrame = 0;
+const onboardingInert = new Set();
+let apiKeyValidation = null;
+
+function positionOnboarding() {
+    const popup = getInput("onboarding-popup");
+    const outline = getInput("onboarding-outline");
+    const [topShade, leftShade, rightShade, bottomShade] =
+        getInput("onboarding").querySelectorAll(".onboarding-shade span");
+    const width = document.documentElement.clientWidth;
+    const height = window.innerHeight;
+    const bounds = onboardingTarget?.getBoundingClientRect();
+    const scrollBounds = getInput("dashboard-content").getBoundingClientRect();
+    const left = bounds ? Math.max(0, bounds.left - 4) : 0;
+    const right = bounds ? Math.min(width, bounds.right + 4) : 0;
+    const top = bounds ? Math.max(scrollBounds.top, Math.min(scrollBounds.bottom, bounds.top - 4)) : 0;
+    const bottom = bounds ? Math.max(top, Math.min(scrollBounds.bottom, bounds.bottom + 4)) : 0;
+    const setRect = (element, x, y, w, h) => {
+        Object.assign(element.style, {left: x + "px", top: y + "px", width: w + "px", height: h + "px"});
+    };
+
+    setRect(topShade, 0, 0, width, top);
+    setRect(leftShade, 0, top, left, bottom - top);
+    setRect(rightShade, right, top, width - right, bottom - top);
+    setRect(bottomShade, 0, bottom, width, Math.max(0, height - bottom));
+    outline.hidden = !bounds || bottom === top;
+    setRect(outline, left, top, Math.max(0, right - left), bottom - top);
+
+    popup.toggleAttribute("data-centered", !bounds);
+    if (!bounds) {
+        popup.style.removeProperty("left");
+        popup.style.removeProperty("top");
+        popup.style.removeProperty("max-height");
+        return;
+    }
+
+    const gap = 14;
+    const spaceAbove = top - gap;
+    const spaceBelow = height - bottom - gap;
+    const below = spaceBelow >= popup.scrollHeight + 12 || spaceBelow >= spaceAbove;
+    const maxHeight = Math.max(80, (below ? spaceBelow : spaceAbove) - 12);
+    popup.style.maxHeight = maxHeight + "px";
+    popup.toggleAttribute("data-limited", popup.scrollHeight > popup.clientHeight + 1);
+    const anchorX = (left + right) / 2;
+    const x = Math.max(12, Math.min(width - popup.offsetWidth - 12, anchorX - popup.offsetWidth / 2));
+    const y = below ? bottom + gap : Math.max(12, top - popup.offsetHeight - gap);
+    popup.dataset.side = below ? "below" : "above";
+    popup.style.setProperty("--arrow-left", Math.max(12, Math.min(popup.offsetWidth - 12, anchorX - x)) + "px");
+    popup.style.left = x + "px";
+    popup.style.top = y + "px";
+}
+
+function queueOnboardingPosition() {
+    if (!onboardingStep || onboardingFrame) return;
+    onboardingFrame = requestAnimationFrame(() => {
+        onboardingFrame = 0;
+        if (onboardingStep) positionOnboarding();
+    });
+}
+
+const onboardingResize = new ResizeObserver(queueOnboardingPosition);
+
+function releaseOnboardingBackground() {
+    for (const element of onboardingInert) element.inert = false;
+    onboardingInert.clear();
+}
+
+function restrictOnboardingBackground(root) {
+    // 오버레이와 강조 영역으로 이어지는 조상만 남겨 실제 입력과 키보드 조작을 허용.
+    for (let element = onboardingTarget || root; element !== document.body; element = element.parentElement) {
+        for (const sibling of element.parentElement.children) {
+            if (sibling === element || sibling === root || sibling.inert) continue;
+            sibling.inert = true;
+            onboardingInert.add(sibling);
+        }
+    }
+}
+
+function showOnboardingStep(step) {
+    releaseOnboardingBackground();
+    onboardingStep = step;
+    const root = getInput("onboarding");
+    const popup = getInput("onboarding-popup");
+    onboardingResize.disconnect();
+    onboardingTarget = null;
+    root.hidden = false;
+    for (const content of root.querySelectorAll("[data-onboarding-step]")) {
+        content.hidden = content.dataset.onboardingStep !== step;
+    }
+    getInput("onboarding-title").textContent = onboardingSteps[step];
+    getInput("onboarding-stop").hidden = step === "finish";
+    popup.toggleAttribute("data-finish", step === "finish");
+    popup.scrollTop = 0;
+
+    if (step === "key") {
+        selectTab("settings");
+        const key = getInput("api-key");
+        key.closest("details").open = true;
+        onboardingTarget = key.closest(".api-key-panel-content");
+        getInput("onboarding-keep-key").hidden = apiKeyValidation !== "valid";
+    } else if (step === "prompt") {
+        selectTab("settings");
+        collapsedSettings.delete("prompt");
+        syncSettingsCollapse();
+        onboardingTarget = getInput("prompt-fields");
+        selectPromptTab("base");
+        onboardingPromptDraft = ["base_prompt", "negative_prompt"].map(id => getInput(id).value);
+        getInput("onboarding-save-status").textContent = "";
+        syncOnboardingSettings();
+    } else if (step === "integration") {
+        getInput("tutorial-copy-status").textContent = "";
+        getInput("tutorial-prompt-details").open = false;
+    }
+
+    if (onboardingTarget) {
+        onboardingTarget.scrollIntoView({block: "center", behavior: "instant"});
+        onboardingResize.observe(onboardingTarget);
+    }
+    restrictOnboardingBackground(root);
+    onboardingResize.observe(popup);
+    onboardingResize.observe(getInput("dashboard-content"));
+    positionOnboarding();
+    getInput("onboarding-title").focus({preventScroll: true});
+}
+
+function syncOnboardingSettings() {
+    if (onboardingStep !== "prompt") return;
+    getInput("onboarding-save").disabled = getInput("save-button").disabled;
+    getInput("onboarding-preset").disabled = !settingsReady || settingsBusy;
+    getInput("onboarding-keep-settings").disabled = !settingsReady || settingsBusy;
+}
+
+function closeOnboarding() {
+    onboardingStep = null;
+    onboardingTarget = null;
+    onboardingResize.disconnect();
+    releaseOnboardingBackground();
+    getInput("onboarding").hidden = true;
+    try {
+        localStorage.setItem(onboardingStorageKey, "1");
+    } catch {
+        // 저장소 접근이 제한된 브라우저에서도 닫기 지원.
+    }
+    getInput("faq-open").focus({preventScroll: true});
+}
+
+function initializeOnboarding() {
+    const faq = getInput("faq-dialog");
+    getInput("faq-open").addEventListener("click", () => faq.showModal());
+    getInput("faq-close").addEventListener("click", () => faq.close());
+    getInput("onboarding-start").addEventListener("click", () => {
+        faq.close();
+        showOnboardingStep("key");
+    });
+    getInput("onboarding-stop").addEventListener("click", closeOnboarding);
+    getInput("onboarding-finish").addEventListener("click", closeOnboarding);
+    getInput("onboarding-keep-key").addEventListener("click", () => showOnboardingStep("prompt"));
+    getInput("onboarding-save").addEventListener("click", () => saveConfig(getInput("onboarding-save-status")));
+    getInput("onboarding-keep-settings").addEventListener("click", () => {
+        ["base_prompt", "negative_prompt"].forEach((id, index) => {
+            getInput(id).value = onboardingPromptDraft[index];
+        });
+        resizeVisiblePrompt();
+        syncDirtyState();
+        showOnboardingStep("integration");
+    });
+    getInput("onboarding-preset").addEventListener("click", () => {
+        getInput("base_prompt").value = "clean lineart, detailed background";
+        getInput("negative_prompt").value = "blurry, low quality";
+        resizeVisiblePrompt();
+        syncDirtyState();
+    });
+    window.addEventListener("resize", queueOnboardingPosition);
+    document.addEventListener("scroll", queueOnboardingPosition, true);
+    getInput("dashboard-content").addEventListener("animationend", queueOnboardingPosition);
+    document.addEventListener("keydown", event => {
+        if (!onboardingStep || event.key !== "Tab") return;
+        const selector = "button, a[href], input, textarea, summary, [tabindex]";
+        const controls = [onboardingTarget, getInput("onboarding-popup")].filter(Boolean)
+            .flatMap(container => Array.from(container.querySelectorAll(selector)))
+            .filter(control => control.tabIndex >= 0 && !control.disabled && control.getClientRects().length);
+        const current = controls.indexOf(document.activeElement);
+        const next = current < 0 ? (event.shiftKey ? controls.length - 1 : 0) :
+            (current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+        event.preventDefault();
+        controls[next]?.focus();
     });
 }
 
@@ -323,7 +528,10 @@ function selectTab(name, focus = false) {
     const previousIndex = TAB_NAMES.indexOf(currentTab);
     const nextIndex = TAB_NAMES.indexOf(name);
     if (nextIndex < 0) return;
-    if (name === currentTab && !focus && name !== "settings") return;
+    if (name === currentTab && !focus && name !== "settings") {
+        if (name === "logs") acknowledgeImportantLog();
+        return;
+    }
     const direction = nextIndex - previousIndex;
     currentTab = name;
     getInput("dashboard-content").classList.toggle("cache-scrollbar", name === "cache");
@@ -362,7 +570,7 @@ function selectTab(name, focus = false) {
     syncDirtyState();
     syncTestResultPlacement();
     if (direction !== 0) getInput("dashboard-content").scrollTop = 0;
-    if (name === "logs" && getInput("log-autoscroll").checked) {
+    if (name === "logs" && !acknowledgeImportantLog() && getInput("log-autoscroll").checked) {
         const output = getInput("server-log-output");
         output.scrollTop = output.scrollHeight;
     }
@@ -504,6 +712,7 @@ function syncDirtyState() {
     bar.hidden = currentTab === "test" ||
         (settingsReady && !settingsBusy && count === 0 && !getInput("save-status").textContent);
     updateSaveSpace();
+    syncOnboardingSettings();
 }
 
 /** 하단 저장 영역의 실제 높이에 맞춘 본문 공간 확보. */
@@ -789,7 +998,7 @@ function validateSettings() {
 }
 
 /** 현재 설정 저장 및 서버 보정값 반영. */
-async function saveConfig() {
+async function saveConfig(statusElement = getInput("save-status")) {
     if (settingsBusy || !settingsReady || countChangedFields() === 0) return;
     normalizeResolutionFields("", lastEditedDimension, true);
     const invalid = validateSettings();
@@ -801,11 +1010,10 @@ async function saveConfig() {
             syncSettingsCollapse();
         }
         invalid.focus();
-        showTemporaryStatus(getInput("save-status"), "잘못된 숫자 입력값을 확인하세요.", 7000);
+        showTemporaryStatus(statusElement, "잘못된 숫자 입력값을 확인하세요.", 7000);
         return;
     }
     setSettingsBusy(true);
-    const statusElement = getInput("save-status");
 
     try {
         const config = collectConfig();
@@ -827,6 +1035,7 @@ async function saveConfig() {
         const refreshed = await loadConfig();
         showTemporaryStatus(statusElement, refreshed
             ? "설정 저장 완료!" : "설정 저장 완료 · 화면 갱신 실패");
+        if (onboardingStep === "prompt") showOnboardingStep("integration");
         await loadCacheGallery();
     } catch (error) {
         // 응답 유실 시 저장 여부의 임의 판단 및 자동 재요청 방지.
@@ -851,6 +1060,8 @@ async function loadApiKeyStatus() {
         }
         const data = await response.json();
 
+        apiKeyValidation = data.validation;
+        if (onboardingStep === "key") getInput("onboarding-keep-key").hidden = apiKeyValidation !== "valid";
         if (!data.configured) {
             setStatus(statusElement, "API 키가 등록되지 않았습니다.", "warning");
         } else if (data.validation === "valid") {
@@ -860,6 +1071,7 @@ async function loadApiKeyStatus() {
         } else {
             setStatus(statusElement, "API 키가 등록되어 있지만 인증을 확인하지 못했습니다.", "warning");
         }
+        return data;
     } catch (error) {
         setStatus(statusElement, "API 키 등록 상태를 확인하지 못했습니다.", "error");
         console.error("[Naify] API 키 상태 조회 실패:", error);
@@ -903,6 +1115,7 @@ async function saveApiKey() {
 
         showTemporaryStatus(statusElement, "API 키가 변경되었습니다!");
         apiKeyInput.value = ""; // 입력란의 인증 정보 노출 방지.
+        if (onboardingStep === "key") showOnboardingStep("prompt");
         await loadApiKeyStatus();
     } catch (error) {
         showTemporaryStatus(statusElement, "Naify가 응답하지 않습니다.");
@@ -2026,19 +2239,25 @@ function renderServerLog(event) {
     const id = Number(event.lastEventId);
     if (Number.isSafeInteger(id) && id > 0 && id <= lastRenderedId) return;
 
-    let message;
+    let log;
     try {
-        message = JSON.parse(event.data);
+        log = JSON.parse(event.data);
     } catch (error) {
         console.error("[Naify] 잘못된 로그 데이터:", error);
         return;
     }
 
+    const categories = ["server", "warning", "error", "success", "generation"];
+    if (typeof log?.message !== "string" || !categories.includes(log.category)) return;
+    const {message, category} = log;
     const output = getInput("server-log-output");
-    if (typeof message !== "string") return;
     const line = document.createElement("div");
-    line.textContent = message;
-    const category = classifyLog(message);
+    line.textContent = log.help ? message + " | " + log.help : message;
+    if (log.important === true) {
+        line.dataset.important = "true";
+        getInput("log-alert").hidden = false;
+        getInput("log-error-help").hidden = false;
+    }
     line.dataset.category = category;
     line.className = "log-" + category;
     const filter = getInput("log-filter").value;
@@ -2053,16 +2272,23 @@ function renderServerLog(event) {
     if (currentTab === "logs" && getInput("log-autoscroll").checked) output.scrollTop = output.scrollHeight;
 }
 
-/** 기존 로그 형식을 보존하는 메시지 유형 분류. */
-function classifyLog(message) {
-    const content = message.split(" | ").slice(1).join(" | ");
-    let category = "server";
-    if (/^Warning\b/i.test(content)) category = "warning";
-    else if (/failed|error|invalid|timeout|NovelAI HTTP/i.test(content)) category = "error";
-    else if (/^Generated\b|Cache hit|Config saved|API key saved/i.test(content)) category = "success";
-    else if (/^Queued\b|^Generating\b|^Regenerate\b/i.test(content)) category = "generation";
+/** 중요 오류 확인 및 현재 필터에서 오류 위치 표시. */
+function acknowledgeImportantLog() {
+    const indicator = getInput("log-alert");
+    if (indicator.hidden) return false;
+    indicator.hidden = true;
 
-    return category;
+    const output = getInput("server-log-output");
+    const latest = Array.from(output.children).findLast(line => line.dataset.important === "true");
+    if (!latest) return false;
+    if (latest.hidden) {
+        getInput("log-filter").value = "error";
+        applyLogFilter();
+    }
+    // 로그 창만 이동하고 Manager 전체 레이아웃의 스크롤은 보존.
+    const offset = latest.getBoundingClientRect().top - output.getBoundingClientRect().top;
+    output.scrollTop += offset - 12;
+    return true;
 }
 
 /** 필터 선택에 따른 기존 로그 표시 갱신. */
@@ -3050,7 +3276,10 @@ document.addEventListener("keydown", event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         if (document.querySelector("dialog[open]")) return;
-        if (!getInput("save-button").closest(".save-actions").hidden && !getInput("save-button").disabled) saveConfig();
+        if (!getInput("save-button").closest(".save-actions").hidden && !getInput("save-button").disabled) {
+            if (onboardingStep === "prompt") saveConfig(getInput("onboarding-save-status"));
+            else if (!onboardingStep) saveConfig();
+        }
     }
 });
 getInput("cache-sort").addEventListener("change", () => {
@@ -3072,7 +3301,7 @@ getInput("copy-metadata").addEventListener("click", async () => {
 getInput("log-filter").addEventListener("change", applyLogFilter);
 getInput("copy-logs").addEventListener("click", copyVisibleLogs);
 getInput("log-autoscroll").addEventListener("change", applyLogFilter);
-getInput("save-button").addEventListener("click", saveConfig);
+getInput("save-button").addEventListener("click", () => saveConfig());
 getInput("preset-select").addEventListener("change", () => managePreset("activate"));
 getInput("preset-create").addEventListener("click", () => managePreset("create"));
 getInput("preset-rename").addEventListener("click", () => managePreset("rename"));
@@ -3095,6 +3324,7 @@ getInput("image-delete").addEventListener("click", () => {
 for (const [id, action] of [
     ["action-close", "close"],
     ["tutorial-close", "close"],
+    ["faq-close", "close"],
     ["test-image-close", "close"],
     ["test-cache-refresh", "original"],
     ["test-cache-clear", "delete"],
@@ -3128,8 +3358,17 @@ getInput("clear-cache").addEventListener("click", clearAllCache);
 getInput("cancel-pending-button").addEventListener("click", cancelPendingGenerationRequests);
 setSettingsBusy(true);
 refreshSettings().finally(() => setSettingsBusy(false));
-loadApiKeyStatus();
 initializeTutorial();
+initializeOnboarding();
+loadApiKeyStatus().then(data => {
+    if (data?.configured !== false || onboardingStep || document.querySelector("dialog[open]")) return;
+    try {
+        if (localStorage.getItem(onboardingStorageKey)) return;
+    } catch {
+        // 저장소 접근 제한 시 현재 실행에서 안내 제공.
+    }
+    showOnboardingStep("key");
+});
 refreshServerPort();
 setInterval(refreshServerPort, 3000);
 getInput("update-check").addEventListener("click", checkForUpdate);

@@ -31,7 +31,7 @@ from core.naify_config import (
     load_config_store, load_secrets, save_config_store, save_secrets
 )
 from core.naify_file_io import storage_http_error
-from core.naify_logger import print_log, wait_for_logs
+from core.naify_logger import log_event, print_log, wait_for_logs
 from core.naify_paths import DATA_DIR, WEB_DIR, ensure_data_dirs
 from core.naify_regeneration import read_regeneration_metadata
 from core.naify_server import MANAGER_ORIGIN, begin_shutdown, open_manager, run_server, watch_manager
@@ -264,7 +264,7 @@ async def stream_logs(request: Request) -> StreamingResponse:
 
                 for log_id, log in new_logs:
                     last_seen_id = log_id
-                    yield f"id: {log_id}\ndata: {json.dumps(log, ensure_ascii=False)}\n\n"
+                    yield f"id: {log_id}\ndata: {json.dumps(log_event(log), ensure_ascii=False)}\n\n"
 
                 # 로그 문자열과 대기열 표시의 의존성 제거.
                 snapshot = naify_image_fetcher.get_queue_snapshot()
@@ -456,8 +456,10 @@ def update_secrets(secrets: NaifySecrets, request: Request) -> None:
     verify_manager_request(request)
     validation = naify_api_work.validate_api_key(secrets.nai_api_key)
     if validation == "invalid":
+        print_log(content="API key rejected | HTTP 401")
         raise fastapi.HTTPException(status_code=401, detail="Invalid NovelAI API key")
     if validation != "valid":
+        print_log(content="API key validation unavailable | HTTP 503")
         raise fastapi.HTTPException(status_code=503, detail="Could not verify NovelAI API key")
 
     with config_lock:

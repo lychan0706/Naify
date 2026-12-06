@@ -174,6 +174,20 @@ class ReleaseFixTests(unittest.TestCase):
         self.assertFalse(waiter.is_alive(), "log waiter should wake before its one-second timeout")
         self.assertTrue(result)
 
+    def test_localized_logs_keep_technical_details_and_severity(self) -> None:
+        seen = naify_logger.last_log_id
+        naify_logger.print_log("abcdef012345", "Queued")
+        naify_logger.print_log("abcdef012345", "NovelAI HTTP 429 | NovelAI generation is temporarily limited")
+        naify_logger.print_log("abcdef012345", "NovelAI HTTP 401 | NovelAI authentication failed")
+        queued, limited, auth = (
+            naify_logger.log_event(line) for _, line in naify_logger.wait_for_logs(seen)
+        )
+        self.assertEqual((queued["category"], queued["important"]), ("generation", False))
+        self.assertEqual((limited["category"], limited["important"]), ("warning", False))
+        self.assertEqual((auth["category"], auth["important"]), ("error", True))
+        self.assertIn("abcdef | NovelAI HTTP 401 | 인증 실패", auth["message"])
+        self.assertIn("API 키", auth["help"])
+
     def test_non_json_api_error_is_translated_to_502(self) -> None:
         response = Mock(status_code=503, text="Service Unavailable")
         response.json.side_effect = ValueError("not JSON")

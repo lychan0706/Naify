@@ -354,7 +354,11 @@ def generation_request_queue_processor(
                     image_bytes = process_generation_request(request, trim_current_cache)
                 except Exception as exc:
                     request.future.set_exception(exc)
-                    print_log(request.image_id, f"Failed | {type(exc).__name__}")
+                    if isinstance(exc, HTTPException):
+                        event = "Generation limited" if exc.status_code == 503 else "Failed"
+                        print_log(request.image_id, f"{event} | HTTP {exc.status_code} | {type(exc).__name__}")
+                    else:
+                        print_log(request.image_id, f"Failed | {type(exc).__name__}")
                 except BaseException:
                     request.future.set_exception(
                         HTTPException(status_code=503, detail="Image generation worker stopped")

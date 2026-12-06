@@ -4,7 +4,7 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
         <title>Naify</title>
-        <link rel="stylesheet" href="/static/style.css?v=1.2.0">
+        <link rel="stylesheet" href="/static/style.css?v=1.2.0-onboarding">
     </head>
     <body>
         <header class="page-header">
@@ -16,8 +16,9 @@
                 <div class="brand-actions">
                     <button type="button" id="tutorial-open" class="secondary-button" aria-haspopup="dialog" aria-controls="tutorial-dialog">
                         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14m0-14C9 4 5 4 2 5v14c3-1 7-1 10 2 3-3 7-3 10-2V5c-3-1-7-1-10 2Z"/></svg>
-                        튜토리얼
+                        Naify 알아보기
                     </button>
+                    <button type="button" id="faq-open" class="secondary-button icon-button" aria-label="Q&amp;A" title="Q&amp;A" aria-haspopup="dialog" aria-controls="faq-dialog">?</button>
                     <button type="button" id="dashboard-toggle" class="secondary-button icon-button" aria-controls="dashboard-overview" aria-expanded="true" aria-label="대시보드 접기" title="대시보드 접기">
                         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
@@ -61,7 +62,7 @@
             <nav class="dashboard-tabs" role="tablist" aria-label="Naify 메뉴">
                 <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="true">생성 설정</button>
                 <button type="button" role="tab" id="tab-cache" aria-controls="panel-cache" aria-selected="false" tabindex="-1">이미지 관리</button>
-                <button type="button" role="tab" id="tab-logs" aria-controls="panel-logs" aria-selected="false" tabindex="-1">서버 로그</button>
+                <button type="button" role="tab" id="tab-logs" aria-controls="panel-logs" aria-selected="false" tabindex="-1">서버 로그 <span id="log-alert" hidden aria-label="새 중요 오류">!</span></button>
                 <button type="button" role="tab" id="tab-test" aria-controls="panel-test" aria-selected="false" tabindex="-1">테스트 생성</button>
             </nav>
             <div id="dashboard-content" class="dashboard-content">
@@ -225,6 +226,7 @@
                             <button type="button" id="server-log-resize" class="server-log-resize" aria-label="로그 창 높이 조절" title="드래그해서 로그 창 높이 조절"></button>
                         </div>
 
+                        <p id="log-error-help" hidden>문제가 지속되면 오류 로그를 복사하여 개발자에게 문의해 주세요.</p>
                         <p id="log-action-status" role="status"></p>
                         <p class="server-log-hint">최근 300줄을 표시합니다. 박스 오른쪽 아래 손잡이를 드래그해 높이를 조절할 수 있습니다.</p>
                     </section>
@@ -414,8 +416,8 @@
         </dialog>
         <dialog id="tutorial-dialog" class="tutorial-dialog" aria-labelledby="tutorial-title">
             <div class="tutorial-header">
-                <div class="tutorial-brand"><h2 id="tutorial-title">Naify</h2><span>시작 가이드</span></div>
-                <span id="tutorial-counter" class="muted" aria-live="polite">1 / 5</span>
+                <div class="tutorial-brand"><h2 id="tutorial-title">Naify 알아보기</h2></div>
+                <span id="tutorial-counter" class="muted" aria-live="polite">1 / 4</span>
                 <button type="button" id="tutorial-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button>
             </div>
             <div id="tutorial-pages" class="tutorial-pages">
@@ -464,7 +466,68 @@
                     <aside class="tutorial-note tutorial-warning"><strong><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0ZM12 9v4m0 4h.01"/></svg> 알아두세요</strong><p>이미지 생성 설정에 따라 Anlas가 소모될 수 있어요.</p></aside>
                 </section>
                 <section class="tutorial-page" data-tutorial-page aria-labelledby="tutorial-page-4" hidden>
-                    <h3 id="tutorial-page-4">복사하고, 붙여넣고,<br>즐기세요!</h3>
+                    <h3 id="tutorial-page-4">즐거움은 이제부터.</h3>
+                    <p class="tutorial-lead">Naify를 더 다양하게 즐겨보세요.</p>
+                    <div class="tutorial-feature-grid">
+                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><strong>이미지 관리</strong><p>이야기 속 장면을 다시 감상하세요.</p></article>
+                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M20 12a8 8 0 0 0-14-5M4 12a8 8 0 0 0 14 5"/></svg><strong>재생성</strong><p>마음에 들지 않는 장면은 다시 그려보세요.</p></article>
+                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z"/></svg><strong>즐겨찾기</strong><p>소중한 이미지를 삭제되지 않도록 보호하세요.</p></article>
+                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6m-5 0v7L4 20a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1l-6-10V3M7 15h10"/></svg><strong>테스트 생성</strong><p>새로운 그림체와 설정을 실험해 보세요.</p></article>
+                    </div>
+                    <aside class="tutorial-note tutorial-tip"><strong><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6m-5 4h4m-2-20a7 7 0 0 0-4 13c1 1 1 2 1 3h6c0-1 0-2 1-3a7 7 0 0 0-4-13Z"/></svg> 활용 팁</strong><p>테스트 생성 탭에서는 저장된 설정을 변경하지 않고 새로운 설정을 시험할 수 있어요.</p></aside>
+                </section>
+            </div>
+            <div class="tutorial-footer">
+                <nav class="tutorial-dots" aria-label="튜토리얼 페이지 선택">
+                    <button type="button" data-tutorial-index="0" aria-label="1번째 카드" aria-current="step"></button>
+                    <button type="button" data-tutorial-index="1" aria-label="2번째 카드"></button>
+                    <button type="button" data-tutorial-index="2" aria-label="3번째 카드"></button>
+                    <button type="button" data-tutorial-index="3" aria-label="4번째 카드"></button>
+                </nav>
+                <div class="tutorial-navigation">
+                    <button type="button" id="tutorial-prev" class="secondary-button" disabled>이전</button>
+                    <button type="button" id="tutorial-next">다음</button>
+                    <button type="button" id="tutorial-done" hidden>확인</button>
+                </div>
+            </div>
+        </dialog>
+        <dialog id="faq-dialog" class="action-dialog faq-dialog" aria-labelledby="faq-title">
+            <div class="image-dialog-heading"><h2 id="faq-title">Q&amp;A</h2><button type="button" id="faq-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button></div>
+            <button type="button" id="onboarding-start" class="secondary-button">시작 튜토리얼</button>
+            <details><summary>이미지가 생성되지 않아요</summary><p>Manager가 연결되어 있는지, NovelAI API 키 인증이 완료되었는지 확인하세요. 서버 로그에 오류가 있다면 해당 안내를 확인하세요.</p></details>
+            <details><summary>API 키는 어디서 발급하나요? 인증에 실패해요</summary><p><a href="https://docs.novelai.net/en/text/usersettings/account/" target="_blank" rel="noopener">API 키 발급 안내</a>에 따라 NovelAI 계정 설정에서 Persistent API Token을 발급받으세요. 생성 설정의 NovelAI API 키 관리에 붙여넣고 이미지 생성 이용 권한도 확인하세요.</p></details>
+            <details><summary>Base Prompt와 Undesired Content는 무엇인가요?</summary><p>Base Prompt는 모든 일반 이미지에 공통으로 반영할 그림체나 분위기입니다. Undesired Content는 이미지에서 피하고 싶은 요소입니다.</p></details>
+            <details><summary>Anlas가 왜 사용됐나요?</summary><p>NovelAI 구독 상태와 이미지 생성 설정에 따라 Anlas가 사용될 수 있어요. NovelAI에서 구독 혜택과 현재 잔액을 확인하세요.</p></details>
+            <details><summary>설정을 바꿨는데 기존 이미지가 그대로예요</summary><p>같은 요청에 저장된 이미지가 있으면 Naify가 재사용합니다. 이미지 상세에서 현재 설정으로 재생성할 수 있어요.</p></details>
+            <details><summary>설정 저장 버튼은 언제 누르나요?</summary><p>입력값을 변경하면 화면 하단에 나타납니다. 설정 저장을 누르면 이후 일반 생성 요청에 적용됩니다. API 키는 API 키 관리 영역에서 별도로 저장하세요.</p></details>
+            <details><summary>테스트 생성 설정은 일반 설정과 어떻게 다른가요?</summary><p>테스트 생성 탭에서는 일반 생성 설정을 바꾸지 않고 다른 프롬프트와 설정을 시험할 수 있습니다. 테스트 이미지는 테스트 캐시에서 확인하세요.</p></details>
+            <details><summary>이미지 생성이 느리거나 대기 중이에요</summary><p>Naify는 생성 요청을 하나씩 처리합니다. 대시보드의 대기열에서 진행 상태를 확인하세요. 각 이미지의 생성 제한은 60초입니다.</p></details>
+            <details><summary>이미지 포트가 8000번으로 표시돼요</summary><p>80번을 사용할 수 없으면 Naify가 8000번으로 이미지를 제공합니다. 시작 튜토리얼에서 현재 포트가 반영된 프롬프트를 다시 복사하세요.</p></details>
+            <details><summary>Manager 탭을 닫으면 어떻게 되나요?</summary><p>연결된 Manager 탭을 모두 닫으면 Naify도 종료됩니다. 사용 중에는 Manager 탭을 열어 두세요.</p></details>
+            <details><summary>크랙에서 이미지 요청을 보내지 않아요</summary><p>프롬프트가 유저 노트나 대화 프로필에 적용되어 있는지 확인하세요. 새 답변에 이미지 링크가 있는지, 주소가 대시보드의 이미지 포트와 일치하는지도 확인하세요.</p></details>
+            <details><summary>어디로 문의하나요?</summary><p>서버 로그에서 오류를 복사하고, 문제가 발생한 상황과 함께 <a href="https://github.com/lychan0706/Naify/issues" target="_blank" rel="noopener">GitHub Issues</a>에 남겨 주세요.</p></details>
+        </dialog>
+        <div id="onboarding" hidden>
+            <div class="onboarding-shade" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            <div id="onboarding-outline" aria-hidden="true"></div>
+            <section id="onboarding-popup" class="settings-card" aria-labelledby="onboarding-title" role="dialog">
+                <div id="onboarding-arrow" aria-hidden="true"></div>
+                <h2 id="onboarding-title" tabindex="-1"></h2>
+                <div data-onboarding-step="key" hidden>
+                    <p><a href="https://docs.novelai.net/en/text/usersettings/account/" target="_blank" rel="noopener">API 키 발급 안내</a>에 따라 NovelAI 계정 설정에서 Persistent API Token을 발급받으세요. 이미지 생성 이용 권한이 필요합니다.</p>
+                    <p>발급받은 키를 입력하고 API 키 변경을 누르세요.</p>
+                    <button type="button" id="onboarding-keep-key" hidden>등록된 키 사용</button>
+                </div>
+                <div data-onboarding-step="prompt" hidden>
+                    <p>Base Prompt에는 공통 그림체나 분위기를, Undesired Content에는 피하고 싶은 요소를 적으세요.</p>
+                    <div class="onboarding-actions">
+                        <button type="button" id="onboarding-preset" class="secondary-button">기본 프리셋 입력</button>
+                        <button type="button" id="onboarding-save">설정 저장</button>
+                        <button type="button" id="onboarding-keep-settings" class="secondary-button">기존 설정 유지</button>
+                    </div>
+                    <p id="onboarding-save-status" role="status"></p>
+                </div>
+                <div data-onboarding-step="integration" hidden>
                     <div class="tutorial-application-grid">
                         <figure><a href="/static/tutorial/profile.webp" target="_blank" rel="noopener" aria-label="대화 프로필 예시 확대"><img src="/static/tutorial/profile.webp" alt="크랙 대화 프로필 정보란에 프롬프트를 적용한 화면" loading="lazy"></a><figcaption>대화 프로필</figcaption></figure>
                         <figure><a href="/static/tutorial/user-note.webp" target="_blank" rel="noopener" aria-label="유저노트 예시 확대"><img src="/static/tutorial/user-note.webp" alt="크랙 유저노트에 프롬프트를 적용한 화면" loading="lazy"></a><figcaption>유저노트</figcaption></figure>
@@ -492,37 +555,16 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
 눈매=tareme/jitome/tsurime中擇
 이미지最優先,서술·대사極小,必須外출력禁</textarea>
                     </details>
-                    <p class="tutorial-lead">이제 평소처럼 대화를 시작하세요!</p>
-                    <aside class="tutorial-note tutorial-warning"><strong><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0ZM12 9v4m0 4h.01"/></svg> 알아두세요</strong><p>이용 중에는 Naify를 종료하지 마세요.</p></aside>
-                </section>
-                <section class="tutorial-page" data-tutorial-page aria-labelledby="tutorial-page-5" hidden>
-                    <h3 id="tutorial-page-5">즐거움은 이제부터.</h3>
-                    <p class="tutorial-lead">Naify를 더 다양하게 즐겨보세요.</p>
-                    <div class="tutorial-feature-grid">
-                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><strong>이미지 관리</strong><p>이야기 속 장면을 다시 감상하세요.</p></article>
-                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M20 12a8 8 0 0 0-14-5M4 12a8 8 0 0 0 14 5"/></svg><strong>재생성</strong><p>마음에 들지 않는 장면은 다시 그려보세요.</p></article>
-                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z"/></svg><strong>즐겨찾기</strong><p>소중한 이미지를 삭제되지 않도록 보호하세요.</p></article>
-                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6m-5 0v7L4 20a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1l-6-10V3M7 15h10"/></svg><strong>테스트 생성</strong><p>새로운 그림체와 설정을 실험해 보세요.</p></article>
-                    </div>
-                    <aside class="tutorial-note tutorial-tip"><strong><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6m-5 4h4m-2-20a7 7 0 0 0-4 13c1 1 1 2 1 3h6c0-1 0-2 1-3a7 7 0 0 0-4-13Z"/></svg> 활용 팁</strong><p>테스트 생성 탭에서는 저장된 설정을 변경하지 않고 새로운 설정을 시험할 수 있어요.</p></aside>
-                </section>
-            </div>
-            <div class="tutorial-footer">
-                <nav class="tutorial-dots" aria-label="튜토리얼 페이지 선택">
-                    <button type="button" data-tutorial-index="0" aria-label="1번째 카드" aria-current="step"></button>
-                    <button type="button" data-tutorial-index="1" aria-label="2번째 카드"></button>
-                    <button type="button" data-tutorial-index="2" aria-label="3번째 카드"></button>
-                    <button type="button" data-tutorial-index="3" aria-label="4번째 카드"></button>
-                    <button type="button" data-tutorial-index="4" aria-label="5번째 카드"></button>
-                </nav>
-                <div class="tutorial-navigation">
-                    <button type="button" id="tutorial-prev" class="secondary-button" disabled>이전</button>
-                    <button type="button" id="tutorial-next">Naify 알아보기</button>
-                    <button type="button" id="tutorial-done" hidden>좋아요, 시작할게요!</button>
                 </div>
-                <button type="button" id="tutorial-skip" class="tutorial-skip">건너뛰기</button>
-            </div>
-        </dialog>
+                <div data-onboarding-step="finish" hidden>
+                    <p>Manager 탭을 닫으면 Naify도 종료됩니다.</p>
+                    <p>복사한 프롬프트를 크랙의 유저 노트 또는 대화 프로필에 붙여넣으세요.</p>
+                    <p>NovelAI 구독 상태와 이미지 생성 설정에 따라 Anlas가 소비될 수 있습니다.</p>
+                    <button type="button" id="onboarding-finish">확인</button>
+                </div>
+                <button type="button" id="onboarding-stop" class="secondary-button">나중에</button>
+            </section>
+        </div>
         <dialog id="action-dialog" class="action-dialog" aria-labelledby="action-dialog-title">
             <form id="action-form" method="dialog">
                 <div class="image-dialog-heading"><h2 id="action-dialog-title"></h2><button type="button" id="action-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button></div>
@@ -538,6 +580,6 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
             <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
             <button type="button" id="save-button" disabled>설정 저장</button>
         </div>
-        <script src="/static/manager.js?v=1.2.0" defer></script>
+        <script src="/static/manager.js?v=1.2.0-onboarding" defer></script>
     </body>
 </html>
