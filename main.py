@@ -676,18 +676,23 @@ def install_update(request: Request) -> dict[str, str]:
         try:
             if naify_updater.pending_update is not None:
                 raise fastapi.HTTPException(status_code=409, detail="Update already staged")
+            naify_updater.log_update(f"Update requested | current {current.commit[:7]}", reset=True)
             naify_updater.set_update_progress("checking")
             update = naify_updater.check_for_update(current)
             if update is None:
                 raise fastapi.HTTPException(status_code=409, detail="No newer build available")
             print_log(content=f"Update | downloading {update.build.commit[:7]}")
             plan = naify_updater.download_update(update, Path(sys.executable).resolve())
+            naify_updater.set_update_progress("starting_helper", update.size, update.size)
+            naify_updater.start_update_helper(plan)
             naify_updater.pending_update = plan
             naify_updater.set_update_progress("restarting", update.size, update.size)
+            naify_updater.log_update("Graceful shutdown requested")
             begin_shutdown(request.app, "Shutdown | update ready")
         except (httpx.HTTPError, ValueError, OSError) as exc:
+            naify_updater.log_update(f"Update failed | {naify_updater.describe_update_error(exc)}")
             naify_updater.set_update_progress("failed")
-            raise fastapi.HTTPException(status_code=502, detail="Update download or verification failed") from exc
+            raise fastapi.HTTPException(status_code=502, detail="Update failed; see update.log and update-helper.log") from exc
         finally:
             if naify_updater.pending_update is None:
                 naify_updater.set_update_progress("idle")
@@ -710,6 +715,14 @@ def request_shutdown(request: Request) -> dict[str, str]:
     return response
 
 
+def run() -> None:
+    """Naify 서버 실행 및 업데이트 종료 단계 기록."""
+    try:
+        run_server(app)
+    finally:
+        if naify_updater.pending_update is not None:
+            naify_updater.log_update("Server stopped; exiting application process")
+
+
 if __name__ == "__main__":
-    run_server(app)
-    naify_updater.launch_pending_update()
+    run()
