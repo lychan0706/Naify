@@ -79,6 +79,8 @@ class BuildInfo:
     """배포 커밋 및 워크플로 빌드 번호."""
     commit: str
     number: int
+    channel: str = "development"
+    version: str = ""
 
 
 @dataclass(frozen=True)
@@ -101,8 +103,16 @@ class UpdatePlan:
 pending_update: UpdatePlan | None = None
 
 
+def parse_stable_version(version: Any) -> tuple[int, int, int] | None:
+    """정식 릴리스 버전의 숫자 비교 키 반환."""
+    if not isinstance(version, str) or re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version) is None:
+        return None
+    result = tuple(int(part) for part in version[1:].split("."))
+    return result
+
+
 def get_current_build() -> BuildInfo | None:
-    """공식 Windows 개발 빌드에서만 업데이트 채널 활성화."""
+    """공식 Windows 개발 및 정식 빌드의 업데이트 채널 활성화."""
     build = None
     if os.name != "nt" or not getattr(sys, "frozen", False):
         return build
@@ -112,11 +122,12 @@ def get_current_build() -> BuildInfo | None:
         commit = data["commit"]
         number = data["number"]
         if (
-            data["channel"] == "development"
+            data["channel"] in ("development", "stable")
+            and (data["channel"] == "development" or parse_stable_version(data.get("version")) is not None)
             and isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit)
             and type(number) is int and number > 0
         ):
-            build = BuildInfo(commit, number)
+            build = BuildInfo(commit, number, data["channel"], data.get("version", ""))
     except (OSError, ValueError, KeyError, TypeError):
         pass
 
@@ -124,13 +135,15 @@ def get_current_build() -> BuildInfo | None:
 
 
 def select_update(releases: Any, current: BuildInfo) -> UpdateInfo | None:
-    """게시된 개발 릴리스 중 현재보다 높은 빌드 번호 선택."""
+    """현재 채널에 속하는 최신 정식 버전 또는 개발 빌드 선택."""
     if not isinstance(releases, list):
         raise ValueError("Invalid release response")
 
     selected = None
     for release in releases:
-        if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not True:
+        if not isinstance(release, dict) or release.get("draft") is not False:
+            continue
+        if release.get("prerelease") is not (current.channel == "development"):
             continue
         body = release.get("body")
         if not isinstance(body, str):
@@ -140,12 +153,21 @@ def select_update(releases: Any, current: BuildInfo) -> UpdateInfo | None:
             continue
 
         number, commit, size, sha256 = match.groups()
-        build = BuildInfo(commit, int(number))
+        tag = release.get("tag_name")
+        if current.channel == "stable":
+            version = parse_stable_version(tag)
+            previous = parse_stable_version(current.version)
+            if version is None or previous is None or version <= previous:
+                continue
+            build = BuildInfo(commit, int(number), "stable", tag)
+        else:
+            if tag != f"dev-{commit[:7]}" or int(number) <= current.number:
+                continue
+            build = BuildInfo(commit, int(number))
         expected_size = int(size)
-        tag = f"dev-{commit[:7]}"
         if (
-            build.number <= current.number or build.commit == current.commit
-            or release.get("tag_name") != tag or release.get("target_commitish") != commit
+            build.commit == current.commit
+            or release.get("target_commitish") != commit
             or not 0 < expected_size <= MAX_EXE_BYTES
         ):
             continue
@@ -163,7 +185,10 @@ def select_update(releases: Any, current: BuildInfo) -> UpdateInfo | None:
                 and asset.get("browser_download_url") == url
                 and asset.get("digest") in (None, f"sha256:{sha256}")
             ):
-                if selected is None or build.number > selected.build.number:
+                if selected is None or (
+                    parse_stable_version(build.version) > parse_stable_version(selected.build.version)
+                    if current.channel == "stable" else build.number > selected.build.number
+                ):
                     selected = UpdateInfo(build, url, expected_size, sha256)
                 break
 
@@ -251,6 +276,8 @@ $log = $env:NAIFY_UPDATE_LOG
 $ready = $env:NAIFY_UPDATE_READY
 $replaced = $false
 $old = $null
+$newProcess = $null
+$startupReady = $staged + '.startup'
 function Write-UpdateLog([string]$message) {
     $line = '[' + [DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss.fff') + '] ' + $message + [Environment]::NewLine
     for ($attempt = 0; $attempt -lt 10; $attempt++) {
@@ -308,12 +335,30 @@ try {
     }
     Write-UpdateLog 'Executable replaced; previous executable backed up'
     $env:PYINSTALLER_RESET_ENVIRONMENT = '1'
+    if ($env:NAIFY_UPDATE_VERIFY_STARTUP -eq '1') {
+        $env:NAIFY_UPDATE_STARTUP_READY = $startupReady
+    }
     $newProcess = Start-Process -FilePath $target -WorkingDirectory ([IO.Path]::GetDirectoryName($target)) -PassThru -ErrorAction Stop
+    if ($env:NAIFY_UPDATE_VERIFY_STARTUP -eq '1') {
+        $startupDeadline = [DateTime]::UtcNow.AddSeconds(60)
+        while (-not (Test-Path -LiteralPath $startupReady)) {
+            if ($newProcess.HasExited -or [DateTime]::UtcNow -ge $startupDeadline) {
+                throw 'Updated Naify failed to initialize'
+            }
+            Start-Sleep -Milliseconds 250
+        }
+        if ([IO.File]::ReadAllText($startupReady) -ne 'ready') { throw 'Invalid startup confirmation' }
+        Write-UpdateLog 'Updated server startup confirmed'
+    }
     Write-UpdateLog ('Update installed | PID ' + $newProcess.Id)
 } catch {
     $message = $_.Exception.Message
     if ($replaced) {
         try {
+            if ($null -ne $newProcess -and -not $newProcess.HasExited) {
+                & "$env:SystemRoot\System32\taskkill.exe" /PID $newProcess.Id /T /F | Out-Null
+                $null = $newProcess.WaitForExit(10000)
+            }
             [IO.File]::Replace($backup, $target, $null)
             $message += ' | Previous executable restored'
         } catch {
@@ -325,6 +370,8 @@ try {
     exit 1
 } finally {
     if ($null -ne $old) { $old.Dispose() }
+    if ($null -ne $newProcess) { $newProcess.Dispose() }
+    Remove-Item -LiteralPath $startupReady -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $ready) {
         Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue
     }
@@ -369,6 +416,7 @@ def start_update_helper(plan: UpdatePlan) -> None:
     started = False
     try:
         args, env = replacement_command(plan, os.getpid(), log)
+        env["NAIFY_UPDATE_VERIFY_STARTUP"] = "1"
         log_update("Starting PowerShell helper")
         # 외부 시스템 프로세스 실행 동안 PyInstaller DLL 탐색 경로 초기화.
         kernel = ctypes.windll.kernel32

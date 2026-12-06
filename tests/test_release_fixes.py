@@ -65,6 +65,11 @@ class ReleaseFixTests(unittest.TestCase):
         finally:
             main.naify_secrets = original
 
+    def test_config_requires_manager_origin(self) -> None:
+        with self.assertRaises(HTTPException) as caught:
+            main.update_config(naify_config.NaifyConfig(), SimpleNamespace(headers={}))
+        self.assertEqual(caught.exception.status_code, 403)
+
     def test_config_endpoint_prioritizes_last_edited_dimension(self) -> None:
         request = SimpleNamespace(headers={"origin": "http://127.0.0.1:8000", "x-naify-resolution-priority": "height"})
         original = main.naify_config

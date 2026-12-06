@@ -129,6 +129,19 @@ class TerminalSignalTests(unittest.IsolatedAsyncioTestCase):
 
         shutdown.assert_called_once_with(self.app, "Shutdown | SIGTERM")
 
+    async def test_compact_port_recovers_on_same_server(self) -> None:
+        self.app.state.compact_available = False
+        self.app.state.compact_error = 10048
+        self.server.servers = []
+        listener = MagicMock()
+        sock = MagicMock()
+        with patch.object(naify_server.socket, "socket", return_value=sock), \
+                patch.object(asyncio.get_running_loop(), "create_server", new_callable=AsyncMock, return_value=listener):
+            await self.server.retry_compact_port()
+        self.assertTrue(self.app.state.compact_available)
+        self.assertIsNone(self.app.state.compact_error)
+        self.assertEqual(self.server.servers, [listener])
+
     async def test_second_ctrl_c_forces_exit(self) -> None:
         self.server.handle_exit(signal.SIGINT, None)
         with patch.object(naify_server.os, "write"), \

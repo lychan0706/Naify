@@ -47,6 +47,17 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(selected.build.number, 12)
         self.assertIsNone(updater.select_update([release(9), release(10)], CURRENT))
 
+    def test_stable_channel_selects_only_newer_stable_version(self) -> None:
+        stable = release(12, "c" * 40)
+        stable["prerelease"] = False
+        stable["tag_name"] = "v1.2.1"
+        stable["assets"][0]["browser_download_url"] = f"https://github.com/{updater.REPOSITORY}/releases/download/v1.2.1/Naify.exe"
+        current = updater.BuildInfo("a" * 40, 10, "stable", "v1.2.0")
+        selected = updater.select_update([release(99), stable], current)
+        self.assertEqual(selected.build.version, "v1.2.1")
+        self.assertIsNone(updater.select_update([stable], CURRENT))
+        self.assertIsNone(updater.select_update([stable], updater.BuildInfo("a" * 40, 20, "stable", "v1.3.0")))
+
     def test_reject_external_url_draft_bad_digest(self) -> None:
         external = release()
         external["assets"][0]["browser_download_url"] = "https://example.com/Naify.exe"

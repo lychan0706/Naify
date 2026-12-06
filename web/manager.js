@@ -195,6 +195,8 @@ function initializeTutorial() {
     const scroller = getInput("tutorial-pages");
     const status = getInput("tutorial-copy-status");
     const prompt = getInput("tutorial-prompt");
+    tutorialPromptTemplate = prompt.value;
+    applyImageOrigin();
     const next = getInput("tutorial-next");
     const prev = getInput("tutorial-prev");
     const done = getInput("tutorial-done");
@@ -627,15 +629,15 @@ async function managePreset(action) {
             return;
         }
         if (action === "activate") {
-            await presetRequest(`/presets/${encodeURIComponent(target)}/activate`, "POST");
+            await presetRequest(`/presets/activate?name=${encodeURIComponent(target)}`, "POST");
         } else if (action === "create") {
             const result = await presetRequest("/presets", "POST", {name});
             committed = true;
-            await presetRequest(`/presets/${encodeURIComponent(result.name)}/activate`, "POST");
+            await presetRequest(`/presets/activate?name=${encodeURIComponent(result.name)}`, "POST");
         } else if (action === "rename") {
-            await presetRequest(`/presets/${encodeURIComponent(activePreset)}`, "PUT", {name});
+            await presetRequest(`/presets?name=${encodeURIComponent(activePreset)}`, "PUT", {name});
         } else if (action === "delete") {
-            await presetRequest(`/presets/${encodeURIComponent(activePreset)}`, "DELETE");
+            await presetRequest(`/presets?name=${encodeURIComponent(activePreset)}`, "DELETE");
         }
         committed = true;
         const refreshed = await refreshSettings();
@@ -2348,7 +2350,7 @@ function updateTestUrlExample() {
     const encoded = slots.map(value => encodeURIComponent(value.toWellFormed())
         .replace(/[!'()*]/g, char => "%" + char.charCodeAt(0).toString(16).toUpperCase())
         .replace(/%2C/g, ",").replace(/%20/g, "+"));
-    const markdown = "![](http://127.0.0.1/?" + encoded.join(";") + ")";
+    const markdown = "![](" + imageOrigin + "/?" + encoded.join(";") + ")";
     getInput("test-url-preview").textContent = markdown;
     getInput("test-url-copy").disabled = !valid;
     getInput("test-url-hint").textContent = valid
@@ -2973,7 +2975,42 @@ function initializeTestGeneration() {
     });
 }
 
-// 12. 화면 초기화 및 이벤트 연결.
+// 12. 서버 포트 상태 및 화면 초기화.
+let imageOrigin = "http://127.0.0.1:8000";
+let tutorialPromptTemplate = "";
+let portPollBusy = false;
+
+/** 실제 바인딩 상태에 맞춘 복사 프롬프트 및 테스트 URL 갱신. */
+function applyImageOrigin() {
+    if (tutorialPromptTemplate) getInput("tutorial-prompt").value = tutorialPromptTemplate.replace("http://127.0.0.1/", imageOrigin + "/");
+    updateTestUrlExample();
+}
+
+/** 80번 포트 복구 상태 조회 및 안전한 8000번 대체 주소 제공. */
+async function refreshServerPort() {
+    if (portPollBusy || updateRestarting) return;
+    portPollBusy = true;
+    const status = getInput("overview-port-status");
+    try {
+        const response = await fetch("/server/status", {cache: "no-store"});
+        if (!response.ok) throw new Error("Port status unavailable");
+        const data = await response.json();
+        const compact = data.compact_available === true;
+        imageOrigin = compact ? "http://127.0.0.1" : "http://127.0.0.1:8000";
+        setStatus(status, compact ? "이미지 포트 80 · 정상" :
+            "80번 포트 사용 불가 · 8000번 사용 중" + (data.compact_error ? " (" + data.compact_error + ")" : ""), compact ? "success" : "warning");
+        getInput("tutorial-port-note").hidden = compact;
+        applyImageOrigin();
+    } catch (error) {
+        imageOrigin = "http://127.0.0.1:8000";
+        setStatus(status, "포트 상태 확인 실패 · 8000번 주소 사용", "warning");
+        getInput("tutorial-port-note").hidden = false;
+        applyImageOrigin();
+    } finally {
+        portPollBusy = false;
+    }
+}
+
 window.addEventListener("pagehide", closeServerLogs);
 window.addEventListener("pageshow", (event) => {
     if (event.persisted) connectServerLogs();
@@ -3090,6 +3127,8 @@ setSettingsBusy(true);
 refreshSettings().finally(() => setSettingsBusy(false));
 loadApiKeyStatus();
 initializeTutorial();
+refreshServerPort();
+setInterval(refreshServerPort, 3000);
 getInput("update-check").addEventListener("click", checkForUpdate);
 getInput("update-install").addEventListener("click", installUpdate);
 checkForUpdate();

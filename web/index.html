@@ -4,7 +4,7 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
         <title>Naify</title>
-        <link rel="stylesheet" href="/static/style.css?v=tutorial-cards-2">
+        <link rel="stylesheet" href="/static/style.css?v=1.2.0">
     </head>
     <body>
         <header class="page-header">
@@ -35,6 +35,7 @@
                     <progress id="update-progress" max="100" aria-label="업데이트 다운로드 진행률" hidden></progress>
                 </div>
                 <section class="generation-queue" aria-labelledby="generation-queue-title">
+                    <p id="overview-port-status" role="status" class="port-status">이미지 포트 확인 중...</p>
                     <div class="overview-grid">
                         <div class="overview-card"><span>생성 중</span><strong id="overview-active">—</strong></div>
                         <div class="overview-card"><span>대기 중</span><strong id="overview-waiting">—</strong></div>
@@ -469,6 +470,7 @@
                         <figure><a href="/static/tutorial/user-note.webp" target="_blank" rel="noopener" aria-label="유저노트 예시 확대"><img src="/static/tutorial/user-note.webp" alt="크랙 유저노트에 프롬프트를 적용한 화면" loading="lazy"></a><figcaption>유저노트</figcaption></figure>
                     </div>
                     <p class="tutorial-lead">아래 프롬프트를 크랙의 대화 프로필 또는 유저노트에 붙여넣으세요.</p>
+                    <p id="tutorial-port-note" class="port-status">80번 포트를 사용할 수 없어 복사되는 주소는 8000번 포트를 사용해요.</p>
                     <button type="button" id="tutorial-copy"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2h3"/></svg> 전용 프롬프트 복사</button>
                     <p id="tutorial-copy-status" role="status" aria-live="polite"></p>
                     <details id="tutorial-prompt-details" class="tutorial-prompt-details">
@@ -536,6 +538,6 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
             <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
             <button type="button" id="save-button" disabled>설정 저장</button>
         </div>
-        <script src="/static/manager.js?v=tutorial-cards-2" defer></script>
+        <script src="/static/manager.js?v=1.2.0" defer></script>
     </body>
 </html>

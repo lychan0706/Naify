@@ -531,3 +531,5 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .cache-thumbnail:hover .cache-favorite-button, .test-favorite-thumbnail:hover .cache-favorite-button, .cache-favorite-button:focus-visible, .cache-favorite-button.is-favorite { opacity: 1; }
 .cache-favorite-button.is-favorite { color: #f5c542; }
 @media (hover: none) { .cache-favorite-button { opacity: 1; } }
+
+.port-status { margin: 4px 0; font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
