@@ -27,10 +27,22 @@ def run() -> None:
         browser = playwright.chromium.launch()
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         errors: list[str] = []
+        requests: list[str] = []
+        generations: list[str] = []
+        deleted: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
 
         page.add_init_script("""
             window.mockStreams = [];
+            window.cacheRequestsAfterPaint = [];
+            const originalFetch = window.fetch;
+            window.fetch = function(input, ...args) {
+                if (String(input) === "/cache/status") {
+                    const panel = document.getElementById("panel-cache");
+                    window.cacheRequestsAfterPaint.push(!panel.hidden && panel.getBoundingClientRect().height > 0);
+                }
+                return originalFetch.call(this, input, ...args);
+            };
             window.EventSource = class {
                 constructor(url) {
                     this.listeners = {};
@@ -47,6 +59,7 @@ def run() -> None:
 
         def route_request(route) -> None:
             path = route.request.url.split("http://127.0.0.1:8000", 1)[-1].split("?", 1)[0]
+            requests.append(path)
             if path == "/":
                 route.fulfill(path=ROOT / "web/index.html", content_type="text/html")
             elif path.startswith("/static/"):
@@ -61,12 +74,20 @@ def run() -> None:
                     route.fulfill(json=CONFIG)
             elif path == "/secrets/status":
                 route.fulfill(json={"configured": True, "validation": "valid"})
+            elif path == "/cache/summary":
+                route.fulfill(json={"cache_size": sum(image["size"] for image in IMAGES)})
             elif path == "/cache/status":
-                route.fulfill(json={"image_count": 2, "cache_size": 10240, "images": IMAGES})
+                route.fulfill(json={"image_count": len(IMAGES), "cache_size": sum(image["size"] for image in IMAGES), "images": IMAGES})
             elif path.endswith("/metadata"):
                 route.fulfill(json={"available": True, "metadata": {"prompt": "sample", "generation": CONFIG["generation"]}})
             elif "/regenerate/" in path:
+                generations.append(path)
                 route.fulfill(json={"regenerated": True})
+            elif path.startswith("/cache/image/") and route.request.method == "DELETE":
+                image_id = path.split("/")[-1]
+                deleted.append(image_id)
+                IMAGES[:] = [image for image in IMAGES if image["id"] != image_id]
+                route.fulfill(json={"deleted": True})
             elif path.startswith("/cache/image/"):
                 route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="blue"/></svg>')
             else:
@@ -87,22 +108,51 @@ def run() -> None:
         expect(page.locator("#steps")).to_have_value("32")
         print("PASS: settings dirty, revert, keyboard save")
 
+        assert "/cache/status" not in requests, requests
+        assert "/cache/summary" in requests, requests
+        expect(page.locator("#max_cache_size")).to_be_hidden()
         page.locator("#tab-cache").click()
         expect(page.locator("#panel-settings")).to_be_hidden()
+        expect(page.locator("#max_cache_size")).to_be_visible()
         expect(page.locator("#cache-gallery figure")).to_have_count(2)
+        assert page.evaluate("cacheRequestsAfterPaint.length > 0 && cacheRequestsAfterPaint.every(Boolean)")
+        expect(page.locator("#cache-gallery figcaption")).to_have_count(0)
+        expect(page.locator("#cache-gallery [data-cache-action]")).to_have_count(6)
+        print("PASS: lazy cache request after visible tab, cache settings moved, icon actions")
         page.locator("#cache-sort").select_option("size")
         expect(page.locator("#cache-gallery figure").first).to_have_attribute("data-image-id", "b"*64)
         page.locator("#thumbnail-size").fill("240")
         assert page.evaluate("document.documentElement.style.getPropertyValue('--thumbnail-size')") == "240px"
+        page.locator("#cache-gallery figure").first.locator('[data-cache-action="original"]').click()
+        expect(page.locator("#cache-action-status")).to_contain_text("재생성 완료")
+        assert generations[-1].endswith("/regenerate/original")
+        expect(page.locator("#image-dialog")).not_to_be_visible()
+        page.locator("#cache-gallery figure").first.locator('[data-cache-action="current"]').click()
+        expect(page.locator("#cache-action-status")).to_contain_text("재생성 완료")
+        expect(page.locator("#cache-gallery figure").first.locator('[data-cache-action="current"]')).to_be_enabled()
+        assert generations[-1].endswith("/regenerate/current")
         page.locator("#cache-gallery figure .cache-image-link").first.click()
         expect(page.locator("#image-dialog")).to_be_visible()
+        expect(page.locator("#image-size")).to_have_text("8.0 KB")
+        expect(page.locator("#image-date")).not_to_have_text("—")
+        expect(page.locator("#image-time")).not_to_have_text("—")
         expect(page.locator("#image-metadata")).to_contain_text("sample")
         expect(page.locator("#image-position")).to_have_text("1 / 2")
         page.locator("#image-next").click()
         expect(page.locator("#image-position")).to_have_text("2 / 2")
         expect(page.locator("#image-next")).to_be_disabled()
-        page.locator("#image-dialog-close").click()
-        print("PASS: gallery sorting, sizing, metadata and navigation")
+        page.locator("#image-regenerate-current").click()
+        expect(page.locator("#image-dialog-status")).to_contain_text("재생성 완료")
+        assert generations[-1].endswith("/regenerate/current")
+        print("PASS: thumbnail and modal regeneration, metadata and navigation")
+        page.locator("#image-delete").click()
+        expect(page.locator("#image-dialog")).not_to_be_visible()
+        expect(page.locator("#cache-gallery figure")).to_have_count(1)
+        assert deleted == ["a"*64]
+        page.locator("#cache-gallery [data-cache-action=delete]").click()
+        expect(page.locator("#cache-gallery figure")).to_have_count(0)
+        assert deleted == ["a"*64, "b"*64]
+        print("PASS: deletion from modal and thumbnail")
 
         page.evaluate("""() => {
           const stream = mockStreams[0];
@@ -137,6 +187,8 @@ def run() -> None:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator("#tab-cache").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert page.locator("#cache-gallery").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 4
+        print("PASS: four mobile gallery columns")
         page.locator("#tab-logs").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors, errors

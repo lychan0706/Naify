@@ -502,27 +502,6 @@ button:disabled {
 
 .cache-thumbnail { position: relative; }
 
-.cache-thumbnail-delete {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    z-index: 1;
-    padding: 5px 12px;
-    opacity: 0;
-    visibility: hidden;
-    transition: opacity 0.15s, visibility 0.15s;
-}
-
-.cache-thumbnail:hover .cache-thumbnail-delete,
-.cache-thumbnail:focus-within .cache-thumbnail-delete {
-    opacity: 1;
-    visibility: visible;
-}
-
-@media (hover: none) {
-    .cache-thumbnail-delete { opacity: 1; visibility: visible; }
-}
-
 .cache-image-link {
     display: block;
     width: 100%;
@@ -603,12 +582,6 @@ button:disabled {
     object-fit: contain;
 }
 
-.cache-gallery figcaption {
-    padding-top: 8px;
-    color: var(--text-secondary);
-    font-size: 12px;
-    overflow-wrap: anywhere;
-}
 
 /* 09. 접이식 API 키 관리. */
 .api-key-panel {
@@ -797,3 +770,46 @@ button:disabled:hover { transform: none; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* 13. 캐시 탭 및 고밀도 썸네일 조작 영역. */
+#panel-cache { animation: none; }
+#panel-cache .cache-settings-panel { margin: 0 0 16px; }
+#panel-cache .cache-gallery-panel { margin-top: 0; }
+.cache-action-legend { display: flex; flex-wrap: wrap; gap: 5px 12px; }
+.cache-gallery { align-items: start; }
+.cache-gallery > p { grid-column: 1 / -1; }
+.cache-gallery figure { padding: 4px; overflow: hidden; }
+.cache-thumbnail-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; margin-top: 4px; }
+.cache-action-button { display: flex; align-items: center; justify-content: center; min-width: 0; padding: 0; height: 32px; color: var(--text-primary); background: #3e3e42; border: 1px solid #535358; border-radius: 4px; }
+.cache-action-button:hover { background: #535358; }
+.cache-action-button[data-cache-action="current"] { color: var(--accent-primary); }
+.cache-action-button[data-cache-action="delete"] { background: #713434; border-color: #884040; color: #fff; }
+.cache-action-button[data-cache-action="delete"]:hover { background: #a33b3b; }
+.cache-action-button svg, .image-dialog-regenerate svg { display: block; width: 17px; height: 17px; flex: 0 0 auto; }
+.cache-action-button:disabled { opacity: .4; }
+.cache-gallery img { border-radius: 4px; background: #191919; }
+.cache-gallery figure.regenerating .regeneration-label { display: block; }
+.regeneration-label { inset: auto 2px 2px; text-align: center; font-size: 10px; padding: 2px 0; pointer-events: none; }
+.image-dialog-regenerate button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 1 1 145px; }
+.image-file-info { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 12px 0 16px; }
+.image-file-info > div { min-width: 0; padding: 8px; background: var(--bg-input); border-radius: 6px; }
+.image-file-info dt { font-size: 11px; color: var(--text-secondary); }
+.image-file-info dd { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+@media (max-width: 768px) {
+    #panel-cache .cache-gallery-panel { padding: 8px; }
+    .desktop-thumbnail-size { display: none; }
+    .cache-gallery { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 5px; }
+    .cache-gallery figure { padding: 2px; border-radius: 5px; }
+    .cache-thumbnail-actions { gap: 2px; margin-top: 2px; }
+    .cache-action-button { height: 30px; }
+    .cache-action-button svg { width: 14px; height: 14px; }
+    .regeneration-label { font-size: 9px; }
+    .image-file-info { gap: 4px; }
+    .image-file-info > div { padding: 6px; }
+    .image-file-info dd { font-size: 12px; }
+}
+
+.cache-action-legend > span { display: inline-flex; align-items: center; gap: 4px; }
+.cache-action-legend svg { width: 14px; height: 14px; flex-shrink: 0; }
+#legend-current svg { color: var(--accent-primary); }
+#legend-delete svg { color: var(--color-error); }

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Naify Manager</title>
-    <link rel="stylesheet" href="/static/style.css?v=dashboard-1">
+    <link rel="stylesheet" href="/static/style.css?v=cache-ui-2">
 </head>
 <body>
     <header class="page-header">
@@ -99,11 +99,7 @@
         </section>
 
     </div>
-            <section class="settings-card cache-settings-panel"><fieldset class="cache-settings-fields">
-            <legend>캐시 설정</legend>
-            <div><label for="max_cache_size">최대 캐시 용량(MB):</label> <input type="number" id="max_cache_size" min="1"></div>
-            <div><label for="webp_quality">WebP 압축 품질(Q):</label> <input type="number" id="webp_quality" min="1" max="100" value="90"></div>
-        </fieldset></section>
+
             <details class="settings-card api-key-panel">
         <summary>NovelAI API 키 관리 <span class="summary-hint">클릭하여 펼치기</span></summary>
         <div class="api-key-panel-content">
@@ -118,6 +114,11 @@
     </details>
         </div>
         <div class="tab-panel" id="panel-cache" role="tabpanel" aria-labelledby="tab-cache" hidden>
+            <section class="settings-card cache-settings-panel"><fieldset class="cache-settings-fields">
+            <legend>캐시 설정</legend>
+            <div><label for="max_cache_size">최대 캐시 용량(MB):</label> <input type="number" id="max_cache_size" min="1"></div>
+            <div><label for="webp_quality">WebP 압축 품질(Q):</label> <input type="number" id="webp_quality" min="1" max="100" value="90"></div>
+        </fieldset></section>
             <section class="settings-card cache-gallery-panel">
         
         <details class="cache-image-details" id="cache-gallery-panel" open>
@@ -130,10 +131,11 @@
                     <label class="inline-control" for="cache-sort">정렬
                         <select id="cache-sort"><option value="newest">최신순</option><option value="oldest">오래된순</option><option value="size">용량순</option></select>
                     </label>
-                    <label class="inline-control" for="thumbnail-size">썸네일 <input type="range" id="thumbnail-size" min="120" max="300" value="180" step="20"></label>
+                    <label class="inline-control desktop-thumbnail-size" for="thumbnail-size">썸네일 <input type="range" id="thumbnail-size" min="120" max="300" value="180" step="20"></label>
                     <button type="button" id="refresh-cache" class="secondary-button">목록 새로고침</button>
                     <button type="button" id="clear-cache" class="danger-button">캐시 전체 삭제</button>
                 </div>
+                <p class="cache-action-legend muted"><span id="legend-original">원본 설정 재생성</span><span id="legend-current">현재 저장된 설정 재생성</span><span id="legend-delete">삭제</span></p>
                 <p id="cache-action-status" role="status"></p>
                 <div id="cache-gallery" class="cache-gallery" aria-live="polite"></div>
             </div>
@@ -176,6 +178,11 @@
             <button type="button" id="image-next" class="secondary-button">다음</button>
         </div>
         <img id="image-dialog-preview" alt="선택한 캐시 이미지 확대 미리보기">
+        <dl class="image-file-info">
+            <div><dt>수정 날짜</dt><dd id="image-date">—</dd></div>
+            <div><dt>수정 시간</dt><dd id="image-time">—</dd></div>
+            <div><dt>파일 용량</dt><dd id="image-size">—</dd></div>
+        </dl>
         <label for="image-dialog-path">로컬 이미지 경로</label>
         <div class="image-dialog-path-row">
             <input id="image-dialog-path" readonly>
@@ -184,6 +191,7 @@
         <div class="image-dialog-regenerate">
             <button type="button" id="image-regenerate-original" disabled>원본 설정으로 재생성</button>
             <button type="button" id="image-regenerate-current" disabled>현재 설정으로 재생성</button>
+            <button type="button" id="image-delete" class="danger-button" disabled>이미지 삭제</button>
         </div>
         <details id="image-metadata-panel" class="image-metadata">
             <summary>생성 당시 프롬프트 및 설정</summary>
@@ -200,6 +208,6 @@
         <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
         <button type="button" id="save-button" disabled>설정 저장</button>
     </div>
-    <script src="/static/manager.js?v=dashboard-1" defer></script>
+    <script src="/static/manager.js?v=cache-ui-2" defer></script>
 </body>
 </html>
