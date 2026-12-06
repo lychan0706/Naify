@@ -699,7 +699,7 @@ async function saveApiKey() {
         apiKeyInput.value = ""; // 입력란의 인증 정보 노출 방지.
         await loadApiKeyStatus();
     } catch (error) {
-        showTemporaryStatus(statusElement, "서버에 연결할 수 없습니다.");
+        showTemporaryStatus(statusElement, "Naify가 응답하지 않습니다.");
         // API 키 원문의 콘솔 기록 금지.
         console.error("[Naify] API 키 변경 실패:", error);
     } finally {
@@ -809,7 +809,8 @@ async function loadCacheSummary() {
         refreshed = true;
     } catch (error) {
         if (version === cacheSummaryVersion) {
-            getInput("overview-cache").textContent = "—";
+            cacheSize = null;
+            updateCacheMeter();
             console.error("[Naify] 캐시 용량 조회 실패:", error);
         }
     }
@@ -825,9 +826,14 @@ function updateCacheMeter() {
     const limit = savedCacheLimit === null ? null : savedCacheLimit / (1024 * 1024);
     const ratio = usage === null || limit === null || limit <= 0 ? 0 : usage / limit * 100;
     getInput("overview-cache").textContent = usage === null ? "—" : usage.toFixed(1) + " MB";
-    getInput("cache-meter-fill").style.width = Math.min(100, ratio) + "%";
-    meter.setAttribute("aria-valuenow", String(Math.min(100, Math.round(ratio))));
-    meter.classList.toggle("over-limit", ratio > 100);
+    getInput("overview-cache-limit").textContent = limit === null ? "/ — MB" : "/ " + Number(limit.toFixed(2)) + " MB";
+    const overviewMeter = getInput("overview-cache-meter");
+    for (const [bar, fill] of [[meter, "cache-meter-fill"], [overviewMeter, "overview-cache-fill"]]) {
+        getInput(fill).style.width = Math.min(100, ratio) + "%";
+        if (usage === null || limit === null) bar.removeAttribute("aria-valuenow");
+        else bar.setAttribute("aria-valuenow", String(Math.min(100, Math.round(ratio))));
+        bar.classList.toggle("over-limit", ratio > 100);
+    }
     label.textContent = usage === null || limit === null ? "저장된 용량 확인 중..."
         : `${usage.toFixed(2)} / ${limit.toFixed(2)} MB · ${ratio.toFixed(1)}%`;
 }
@@ -978,10 +984,10 @@ function createCacheImageElement(image) {
     openImage.type = "button";
     openImage.className = "cache-image-link";
     openImage.title = "이미지 상세 보기";
-    openImage.setAttribute("aria-label", `캐시 이미지 ${image.id.slice(0, 8)} 상세 보기`);
+    openImage.setAttribute("aria-label", `이미지 ${image.id.slice(0, 8)} 상세 보기`);
     openImage.addEventListener("click", () => showImageDialog(image));
     preview.src = item.dataset.imageUrl;
-    preview.alt = `캐시 이미지 ${image.id.slice(0, 8)}`;
+    preview.alt = `이미지 ${image.id.slice(0, 8)}`;
     preview.loading = "lazy";
     preview.decoding = "async";
     openImage.appendChild(preview);
@@ -1230,7 +1236,7 @@ function renderCacheGallery(images, key) {
         for (const item of reusableCacheItems.values()) item.remove();
         reusableCacheItems.clear();
         const empty = document.createElement("p");
-        empty.textContent = "저장된 캐시 이미지가 없습니다.";
+        empty.textContent = "생성된 이미지가 없습니다.";
         empty.hidden = liveCard !== null;
         gallery.appendChild(empty);
         galleryRenderKey = key;
@@ -1262,7 +1268,7 @@ async function loadCacheGallery() {
     const version = ++cacheGalleryVersion;
     const statusElement = getInput("cache-status");
     let refreshed = false;
-    if (!cacheImagesLoaded) setStatus(statusElement, "캐시 목록을 불러오는 중...");
+    if (!cacheImagesLoaded) setStatus(statusElement, "이미지 목록을 불러오는 중...");
     await afterCachePaint();
     if (version !== cacheGalleryVersion || currentTab !== "cache") {
         const superseded = null;
@@ -1319,7 +1325,7 @@ async function loadCacheGallery() {
                 imageDialogVersion += 1;
                 selectedImageRegenerable = false;
                 getInput("copy-metadata").disabled = true;
-                getInput("image-metadata").textContent = "캐시에 이미지가 없습니다.";
+                getInput("image-metadata").textContent = "이미지가 삭제되었거나 존재하지 않습니다.";
                 syncRegenerationButtons();
                 setStatus(getInput("image-dialog-status"), "캐시에 이미지가 없습니다.", "warning");
             }
@@ -1330,13 +1336,14 @@ async function loadCacheGallery() {
             const superseded = null;
             return superseded;
         }
-        setStatus(statusElement, "캐시 목록을 불러오지 못했습니다.", "error");
+        setStatus(statusElement, "이미지 목록을 불러오지 못했습니다.", "error");
         if (!queueState.active) {
             clearLiveGeneration();
             syncGalleryRegeneration();
         }
         renderVisibleCache();
-        getInput("overview-cache").textContent = "—";
+        cacheSize = null;
+        updateCacheMeter();
         console.error("[Naify] 캐시 조회 실패:", error);
     }
 
@@ -1510,7 +1517,7 @@ async function deleteCachedImage(image) {
 /** 사용자 확인 후 전체 캐시 삭제. */
 async function clearAllCache() {
     if (!queueConnected || updateRestarting || clearingCache || regeneratingImages.size || deletingImages.size) return;
-    const confirmed = await askAction("캐시 전체 삭제", "캐시 이미지들을 모두 삭제하시겠습니까?\n삭제된 이미지는 다음 요청 시 다시 생성됩니다.", {danger:true, confirm:"전체 삭제"});
+    const confirmed = await askAction("이미지 전체 삭제", "생성된 이미지를 모두 삭제하시겠습니까?\n삭제된 이미지는 다음 요청 시 다시 생성됩니다.", {danger:true, confirm:"전체 삭제"});
     if (!confirmed || clearingCache || regeneratingImages.size || deletingImages.size || !queueConnected || updateRestarting) return;
 
     const statusElement = getInput("cache-action-status");
@@ -1534,10 +1541,10 @@ async function clearAllCache() {
         renderVisibleCache();
         const refreshed = await loadCacheGallery();
         const suffix = refreshed === false ? " · 목록 갱신 실패" : "";
-        showTemporaryStatus(statusElement, `캐시 이미지 ${result.deleted_count}개 삭제 완료${suffix}`);
+        showTemporaryStatus(statusElement, `이미지 ${result.deleted_count}개 삭제 완료${suffix}`);
     } catch (error) {
         await loadCacheGallery();
-        showTemporaryStatus(statusElement, `캐시 삭제 결과 확인 실패: ${error.message}`);
+        showTemporaryStatus(statusElement, `이미지 삭제 결과 확인 실패: ${error.message}`);
         console.error("[Naify] 캐시 삭제 실패:", error);
     } finally {
         clearingCache = false;
@@ -1637,6 +1644,7 @@ function renderGenerationQueue() {
     const count = Math.max(0, queueState.count);
     summary.textContent = active ? "생성 진행 중" : count ? "생성 대기" : "유휴 상태";
     getInput("overview-active").textContent = active ? "1" : "0";
+    getInput("overview-active").classList.toggle("is-active", active !== null);
     getInput("overview-waiting").textContent = String(count);
     syncCancelButton();
 
@@ -1703,11 +1711,15 @@ setInterval(updateGenerationTimer, 100);
 
 // 09. SSE 연결 및 로그 전송.
 let serverLogStream = null;
+const CONNECTION_TIMEOUT_MS = 10000;
+let connectionTimeout = null;
 let lastRenderedId = 0;
 let lastCacheRevision = null;
 
 /** 현재 SSE 연결 종료. */
 function closeServerLogs() {
+    clearTimeout(connectionTimeout);
+    connectionTimeout = null;
     if (serverLogStream !== null) {
         serverLogStream.close();
         serverLogStream = null;
@@ -1826,12 +1838,18 @@ function connectServerLogs() {
     if (updateRestarting) return;
     closeServerLogs();
     const status = getInput("log-connection-status");
+    const help = getInput("connection-help");
+    setStatus(status, "● 연결 중...");
+    help.hidden = true;
     const stream = new EventSource("/logs/stream");
     serverLogStream = stream;
 
     stream.onopen = () => {
-        status.textContent = "● 연결됨";
-        status.classList.remove("disconnected");
+        if (serverLogStream !== stream) return;
+        clearTimeout(connectionTimeout);
+        connectionTimeout = null;
+        setStatus(status, "● 실행 중", "success");
+        help.hidden = true;
         loadCacheGallery();
 
         // 최초 동기화 실패 또는 재연결 이후 설정 복구.
@@ -1843,15 +1861,32 @@ function connectServerLogs() {
     stream.onmessage = renderServerLog;
     stream.addEventListener("queue", receiveQueueSnapshot);
     stream.onerror = () => {
-        status.textContent = "● 연결 끊김 · 재연결 중...";
-        status.classList.add("disconnected");
+        if (serverLogStream !== stream) return;
+        if (stream.readyState === EventSource.CLOSED) {
+            clearTimeout(connectionTimeout);
+            connectionTimeout = null;
+            setStatus(status, "● 응답 없음", "error");
+            help.hidden = false;
+        } else if (connectionTimeout === null && help.hidden) {
+            setStatus(status, "● 재연결 중...", "warning");
+            connectionTimeout = setTimeout(() => {
+                connectionTimeout = null;
+                if (serverLogStream !== stream) return;
+                setStatus(status, "● 응답 없음", "error");
+                help.hidden = false;
+            }, CONNECTION_TIMEOUT_MS);
+        }
         queueConnected = false;
         clearLiveGeneration();
         syncRegenerationButtons();
-        getInput("overview-cache").textContent = "—";
+        cacheSummaryVersion += 1;
+        cacheGalleryVersion += 1;
+        cacheSize = null;
+        updateCacheMeter();
         getInput("overview-active").textContent = "—";
+        getInput("overview-active").classList.remove("is-active");
         getInput("overview-waiting").textContent = "—";
-        getInput("generation-queue-summary").textContent = "연결 끊김 · 마지막 상태";
+        getInput("generation-queue-summary").textContent = "마지막 상태";
         syncCancelButton();
     };
 }
@@ -1884,7 +1919,7 @@ async function checkForUpdate() {
             return;
         }
         panel.hidden = false;
-        getInput("update-version").textContent = "Naify · " + data.current;
+        getInput("update-version").textContent = data.current;
         updateAvailable = data.available === true;
         install.hidden = !updateAvailable;
         setStatus(status, updateAvailable
@@ -1955,7 +1990,9 @@ async function installUpdate() {
         syncRegenerationButtons();
         syncCancelButton();
         progress.value = 100;
-        setStatus(status, "대기열 완료 후 자동 재실행 · 새 Manager가 열리면 이 탭을 닫아주세요.", "success");
+        setStatus(getInput("log-connection-status"), "● 재시작 중...", "warning");
+        getInput("connection-help").hidden = true;
+        setStatus(status, "대기열 완료 후 자동 재실행 · Naify가 다시 열리면 이 탭을 닫아주세요.", "success");
     } catch (error) {
         setStatus(status, "업데이트 실패: " + error.message, "error");
         progress.hidden = true;
