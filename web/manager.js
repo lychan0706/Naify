@@ -175,6 +175,7 @@ function selectTab(name, focus = false) {
         getInput("test-cache-more").hidden = true;
     }
     syncDirtyState();
+    syncTestDock();
     if (name === "logs" && getInput("log-autoscroll").checked) {
         const output = getInput("server-log-output");
         output.scrollTop = output.scrollHeight;
@@ -2048,6 +2049,73 @@ let testCacheImages = [];
 let testVisibleCount = TEST_PAGE_SIZE;
 let testCacheBusy = false;
 let testSelectedImage = null;
+const testCompactQuery = window.matchMedia("(max-width: 900px)");
+let testSettingsExpanded = !testCompactQuery.matches;
+let testOutcome = "idle";
+
+/** 입력값에 맞춘 단축 Markdown URL 예시 구성. */
+function updateTestUrlExample() {
+    const slots = TEST_SCENE_IDS.map(id => getInput("test-" + id).value);
+    while (slots.length > 1 && slots[slots.length - 1] === "") slots.pop();
+    const valid = slots[0].trim() !== "";
+    if (!valid) slots[0] = "scene_prompt";
+    // 슬롯 구분자와 URL 특수문자의 보존, 일반 쉼표 및 공백의 가독성 확보.
+    const encoded = slots.map(value => encodeURIComponent(value.toWellFormed())
+        .replace(/[!'()*]/g, char => "%" + char.charCodeAt(0).toString(16).toUpperCase())
+        .replace(/%2C/g, ",").replace(/%20/g, "+"));
+    const markdown = "![](http://127.0.0.1/?" + encoded.join(";") + ")";
+    getInput("test-url-preview").textContent = markdown;
+    getInput("test-url-copy").disabled = !valid;
+    getInput("test-url-hint").textContent = valid
+        ? "첫 번째 슬롯에는 공통 장면, 다음 세 슬롯에는 캐릭터별 프롬프트를 넣어요."
+        : "Prompt에 공통 장면을 입력하면 실제 슬롯 구조가 표시돼요.";
+    setStatus(getInput("test-url-status"), "");
+}
+
+/** 테스트 생성 설정의 접기 상태와 현재 옵션 요약 갱신. */
+function syncTestSettingsSummary() {
+    const sampler = getInput("test-sampler");
+    const samplerName = sampler.selectedOptions[0]?.textContent || sampler.value || "—";
+    const width = getInput("test-width").value || "—";
+    const height = getInput("test-height").value || "—";
+    const steps = getInput("test-steps").value || "—";
+    getInput("test-settings-summary").textContent = width + " × " + height + " · " + steps + " steps · " + samplerName;
+    getInput("test-settings-toggle").setAttribute("aria-expanded", String(testSettingsExpanded));
+    getInput("test-generation-fields").hidden = !testSettingsExpanded;
+    getInput("test-settings-summary").hidden = testSettingsExpanded;
+}
+
+/** 하단 결과 패널의 높이만큼 본문 여백 확보. */
+function updateTestDockSpace() {
+    const dock = getInput("test-result-dock");
+    const space = dock.hidden ? 0 : dock.offsetHeight + 16;
+    document.documentElement.style.setProperty("--test-dock-space", space + "px");
+}
+
+/** 동일한 생성 결과 및 진행률을 좁은 화면의 고정 패널에 반영. */
+function syncTestDock() {
+    const dock = getInput("test-result-dock");
+    dock.hidden = currentTab !== "test" || !testCompactQuery.matches;
+    const preview = getInput("test-dock-image");
+    if (testResultUrl !== null && preview.getAttribute("src") !== testResultUrl) preview.src = testResultUrl;
+    if (testResultUrl === null) preview.removeAttribute("src");
+    preview.hidden = testResultUrl === null;
+    getInput("test-dock-placeholder").hidden = testResultUrl !== null;
+    const pending = testRequestToken !== null;
+    const progress = getInput("test-dock-progress");
+    const source = getInput("test-progress");
+    progress.hidden = !pending;
+    progress.classList.toggle("running", source.classList.contains("running") && pending);
+    const value = source.getAttribute("aria-valuenow");
+    if (pending && value !== null) progress.setAttribute("aria-valuenow", value);
+    else progress.removeAttribute("aria-valuenow");
+    getInput("test-dock-fill").style.width = pending ? getInput("test-progress-fill").style.width : "0%";
+    getInput("test-dock-elapsed").textContent = getInput("test-progress-elapsed").textContent;
+    const status = pending ? (queueConnected ? (source.classList.contains("running") ? "생성 중" : "대기 중") : "상태 확인 중")
+        : testOutcome === "success" ? "생성 완료" : testOutcome === "error" ? "생성 실패" : "생성 대기";
+    setStatus(getInput("test-dock-status"), status, !pending && testOutcome !== "idle" ? testOutcome : "neutral");
+    updateTestDockSpace();
+}
 
 /** 테스트 입력 초기값과 조작 가능 상태 동기화. */
 function syncTestControls() {
@@ -2080,6 +2148,7 @@ function loadSavedTestSettings() {
     for (const id of [...TEST_GENERATION_IDS, ...TEST_PROMPT_IDS]) setTestField(id, savedFields[id]);
     testDimension = savedDimension;
     testInitialized = true;
+    syncTestSettingsSummary();
     syncTestControls();
 }
 
@@ -2117,6 +2186,7 @@ function setTestResult(blob) {
     if (testResultUrl !== null) image.src = testResultUrl;
     image.hidden = testResultUrl === null;
     getInput("test-result-empty").hidden = testResultUrl !== null;
+    syncTestDock();
 }
 
 /** 현재 테스트 요청에 해당하는 최신 중간 프리뷰만 반영. */
@@ -2136,7 +2206,10 @@ async function loadTestPreview(revision, token) {
 
 /** 공유 대기열에서 현재 테스트 요청의 생성 단계 표시. */
 function syncTestProgress() {
-    if (testRequestToken === null) return;
+    if (testRequestToken === null) {
+        syncTestDock();
+        return;
+    }
     const progress = getInput("test-progress");
     const active = queueConnected && queueState.active?.test_token === testRequestToken ? queueState.active : null;
     progress.classList.toggle("running", active !== null);
@@ -2144,6 +2217,7 @@ function syncTestProgress() {
         getInput("test-progress-elapsed").textContent = queueConnected ? "대기 중" : "상태 확인 중";
         progress.removeAttribute("aria-valuenow");
         getInput("test-progress-fill").style.width = "0%";
+        syncTestDock();
         return;
     }
     progress.setAttribute("aria-valuenow", String(active.progress));
@@ -2153,6 +2227,7 @@ function syncTestProgress() {
         loadTestPreview(testPreviewRevision, testRequestToken);
     }
     updateTestElapsed();
+    syncTestDock();
 }
 
 /** 기존 대기열과 동일한 경과 시간 표시. */
@@ -2160,7 +2235,9 @@ function updateTestElapsed() {
     const active = queueState.active;
     if (testRequestToken === null || !queueConnected || active?.test_token !== testRequestToken || document.hidden) return;
     const elapsed = Math.max(0, Date.now() / 1000 - active.started_at);
-    getInput("test-progress-elapsed").textContent = elapsed.toFixed(2) + "sec";
+    const label = elapsed.toFixed(2) + "sec";
+    getInput("test-progress-elapsed").textContent = label;
+    getInput("test-dock-elapsed").textContent = label;
 }
 
 /** 임시 입력으로 강제 신규 생성 요청 및 최종 이미지 표시. */
@@ -2170,11 +2247,14 @@ async function generateTestImage() {
     const {data, invalid} = collectTestInput(token);
     const status = getInput("test-generation-status");
     if (invalid) {
+        testSettingsExpanded = true;
+        syncTestSettingsSummary();
         invalid.focus();
         setStatus(status, "잘못된 숫자 입력값을 확인하세요.", "error");
         return;
     }
     testRequestToken = token;
+    testOutcome = "idle";
     testPreviewRevision = 0;
     setTestResult(null);
     getInput("test-progress").hidden = false;
@@ -2192,9 +2272,11 @@ async function generateTestImage() {
         if (!response.ok) throw new Error(await getResponseError(response));
         const blob = await response.blob();
         testRequestToken = null;
+        testOutcome = "success";
         setTestResult(blob);
         setStatus(status, "테스트 생성 완료!", "success");
     } catch (error) {
+        testOutcome = "error";
         setTestResult(null);
         setStatus(status, "테스트 생성 실패: " + error.message, "error");
     } finally {
@@ -2202,6 +2284,7 @@ async function generateTestImage() {
         getInput("test-progress").hidden = true;
         getInput("test-progress").classList.remove("running");
         syncTestControls();
+        syncTestDock();
         if (currentTab === "test") loadTestCache();
     }
 }
@@ -2326,6 +2409,8 @@ async function restoreTestImage(image) {
         getInput("test-characters").open = TEST_SCENE_IDS.slice(1).some(id => metadata[id] !== "");
         testDimension = "height";
         testInitialized = true;
+        syncTestSettingsSummary();
+        updateTestUrlExample();
         if (dialog.open) dialog.close();
         selectTab("test");
         getInput("panel-test").scrollIntoView({block:"start"});
@@ -2387,13 +2472,43 @@ function initializeTestGeneration() {
     for (const id of TEST_GENERATION_IDS) getInput("test-" + id).addEventListener("input", () => {
         if (id === "width" || id === "height") testDimension = id;
         getInput("test-" + id).removeAttribute("aria-invalid");
+        syncTestSettingsSummary();
     });
     getInput("test-swap-resolution").addEventListener("click", () => {
         const width = getInput("test-width");
         const height = getInput("test-height");
         [width.value, height.value] = [height.value, width.value];
         testDimension = testDimension === "width" ? "height" : "width";
+        syncTestSettingsSummary();
     });
+    getInput("test-settings-toggle").addEventListener("click", () => {
+        testSettingsExpanded = !testSettingsExpanded;
+        syncTestSettingsSummary();
+    });
+    testCompactQuery.addEventListener("change", () => {
+        testSettingsExpanded = !testCompactQuery.matches;
+        syncTestSettingsSummary();
+        syncTestDock();
+    });
+    for (const id of TEST_SCENE_IDS) getInput("test-" + id).addEventListener("input", updateTestUrlExample);
+    getInput("test-url-copy").addEventListener("click", async () => {
+        const status = getInput("test-url-status");
+        try {
+            await navigator.clipboard.writeText(getInput("test-url-preview").textContent);
+            showTemporaryStatus(status, "예시 Markdown 복사 완료");
+        } catch (error) {
+            showTemporaryStatus(status, "복사 실패 · 예시를 직접 선택해 복사해 주세요.");
+        }
+    });
+    getInput("test-dock-open").addEventListener("click", () => {
+        const card = getInput("test-result-card");
+        card.focus({preventScroll: true});
+        card.scrollIntoView({block:"start", behavior:"instant"});
+    });
+    new ResizeObserver(updateTestDockSpace).observe(getInput("test-result-dock"));
+    syncTestSettingsSummary();
+    updateTestUrlExample();
+    syncTestDock();
     getInput("test-load-saved").addEventListener("click", loadSavedTestSettings);
     getInput("test-generate").addEventListener("click", generateTestImage);
     getInput("test-cache-refresh").addEventListener("click", loadTestCache);
