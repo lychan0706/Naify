@@ -1,6 +1,7 @@
 """WebP EXIF XPComment에 이미지 재생성 입력 및 설정 기록."""
 
 import json
+import struct
 from io import BytesIO
 from typing import Any, TypedDict
 
@@ -96,7 +97,10 @@ def read_regeneration_metadata(image_bytes: bytes) -> RegenerationRequest | None
             "char2": data["char2"], "char3": data["char3"],
             "config": config,
         }
-    except (KeyError, ValueError, TypeError, OSError):
+    except (
+        KeyError, ValueError, TypeError, OSError, SyntaxError, EOFError,
+        Image.DecompressionBombError, RecursionError, OverflowError, struct.error
+    ):
         metadata = None
 
     return metadata

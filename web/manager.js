@@ -27,18 +27,30 @@ function showTemporaryStatus(element, message, delay = 4000) {
     statusTimers.set(element, timer);
 }
 
+/** 서버 오류 응답의 안전한 메시지 추출. */
+async function getResponseError(response) {
+    const payload = await response.json().catch(() => null);
+    const message = typeof payload?.detail === "string"
+        ? payload.detail : `HTTP ${response.status}`;
+
+    return message;
+}
+
 // 02. 프리셋 관리.
 let activePreset = null;
 let presetCount = 0;
 let settingsBusy = false;
+let settingsReady = false;
+let presetsReady = false;
 
 /** 프리셋 전환과 설정 저장의 동시 실행 방지. */
 function setSettingsBusy(busy) {
     settingsBusy = busy;
-    for (const id of ["preset-select", "preset-create", "preset-rename", "save-button"]) {
-        getInput(id).disabled = busy;
+    for (const id of ["preset-select", "preset-create", "preset-rename"]) {
+        getInput(id).disabled = busy || !presetsReady;
     }
-    getInput("preset-delete").disabled = busy || presetCount <= 1;
+    getInput("save-button").disabled = busy || !settingsReady;
+    getInput("preset-delete").disabled = busy || !presetsReady || presetCount <= 1;
 }
 
 /** 활성 프리셋 및 전체 목록 조회. */
@@ -46,6 +58,10 @@ async function loadPresets() {
     const response = await fetch("/presets");
     if (!response.ok) throw new Error(`프리셋 조회 실패: HTTP ${response.status}`);
     const data = await response.json();
+    if (!Array.isArray(data?.names) || !data.names.every(name => typeof name === "string")
+        || !data.names.includes(data.active_preset)) {
+        throw new Error("잘못된 프리셋 응답");
+    }
     activePreset = data.active_preset;
     const select = getInput("preset-select");
     select.replaceChildren();
@@ -54,7 +70,8 @@ async function loadPresets() {
     }
     select.value = activePreset;
     presetCount = data.names.length;
-    getInput("preset-delete").disabled = settingsBusy || presetCount <= 1;
+    presetsReady = true;
+    setSettingsBusy(settingsBusy);
 }
 
 /** 프리셋 관리 요청 및 JSON 결과 반환. */
@@ -65,8 +82,7 @@ async function presetRequest(url, method, body = null) {
         ...(body === null ? {} : { body: JSON.stringify(body) })
     });
     if (!response.ok) {
-        const message = response.status === 409 ? "같은 이름이 존재하거나 마지막 프리셋은 삭제할 수 없습니다." : `HTTP ${response.status}`;
-        throw new Error(message);
+        throw new Error(await getResponseError(response));
     }
     const result = await response.json();
     return result;
@@ -78,7 +94,7 @@ async function managePreset(action) {
     setSettingsBusy(true);
     const status = getInput("preset-status");
     const select = getInput("preset-select");
-    const previous = activePreset;
+    let committed = false;
     try {
         if (action === "activate") {
             await presetRequest(`/presets/${encodeURIComponent(select.value)}/activate`, "POST");
@@ -86,6 +102,7 @@ async function managePreset(action) {
             const name = prompt("새 프리셋 이름을 입력하세요.");
             if (name === null) return;
             const result = await presetRequest("/presets", "POST", { name });
+            committed = true;
             await presetRequest(`/presets/${encodeURIComponent(result.name)}/activate`, "POST");
         } else if (action === "rename") {
             const name = prompt("변경할 프리셋 이름을 입력하세요.", activePreset);
@@ -95,12 +112,18 @@ async function managePreset(action) {
             if (!confirm(`'${activePreset}' 프리셋을 삭제하시겠습니까?`)) return;
             await presetRequest(`/presets/${encodeURIComponent(activePreset)}`, "DELETE");
         }
-        await loadPresets();
-        await loadConfig();
-        showTemporaryStatus(status, `활성 프리셋: ${activePreset}`);
+        committed = true;
+        const refreshed = await refreshSettings();
+        const message = refreshed
+            ? `활성 프리셋: ${activePreset}`
+            : "프리셋 작업 완료 · 설정 동기화 실패";
+        showTemporaryStatus(status, message);
     } catch (error) {
-        select.value = previous;
-        showTemporaryStatus(status, `프리셋 작업 실패: ${error.message}`);
+        // 부분 성공 또는 응답 유실 이후 실제 서버 상태 재조회.
+        const refreshed = await refreshSettings();
+        const prefix = committed ? "프리셋 일부 작업 완료" : "프리셋 작업 확인 실패";
+        const suffix = refreshed ? "" : " · 설정 동기화 실패";
+        showTemporaryStatus(status, `${prefix}: ${error.message}${suffix}`, 7000);
     } finally {
         setSettingsBusy(false);
     }
@@ -110,14 +133,26 @@ async function managePreset(action) {
 /** 서버 설정의 입력 요소 반영. */
 async function loadConfig() {
     const statusElement = getInput("save-status");
+    let loaded = false;
+    settingsReady = false;
 
     try {
-
         const response = await fetch("/config");
         if (!response.ok) {
             throw new Error(`설정 조회 실패: HTTP ${response.status}`);
         }
         const config = await response.json();
+        const fields = [
+            [config?.generation, ["model", "sampler", "noise_schedule"], "string"],
+            [config?.generation, ["width", "height", "steps", "prompt_guidance", "prompt_guidance_rescale"], "number"],
+            [config?.prompt, ["base_prompt", "negative_prompt"], "string"],
+            [config?.cache, ["max_cache_size", "webp_quality"], "number"]
+        ];
+        const valid = fields.every(([group, keys, type]) =>
+            keys.every(key => typeof group?.[key] === type
+                && (type !== "number" || Number.isFinite(group[key])))
+        );
+        if (!valid) throw new Error("잘못된 설정 응답");
 
         // 이미지 생성 옵션 반영.
         getInput("model").value = config.generation.model;
@@ -134,10 +169,38 @@ async function loadConfig() {
         getInput("negative_prompt").value = config.prompt.negative_prompt;
         getInput("max_cache_size").value = config.cache.max_cache_size / (1024 * 1024);
         getInput("webp_quality").value = config.cache.webp_quality;
+        loaded = true;
+        statusElement.textContent = "";
     } catch (error) {
         statusElement.textContent = "설정 정보를 불러오지 못했습니다.";
         console.error("[Naify] 설정 조회 실패:", error);
+    } finally {
+        settingsReady = loaded && presetsReady;
+        setSettingsBusy(settingsBusy);
     }
+
+    return loaded;
+}
+
+/** 프리셋과 활성 설정의 순차 동기화 및 실패 시 저장 제한. */
+async function refreshSettings() {
+    let refreshed = false;
+    presetsReady = false;
+    settingsReady = false;
+    setSettingsBusy(settingsBusy);
+
+    try {
+        await loadPresets();
+        refreshed = await loadConfig();
+        if (refreshed) getInput("preset-status").textContent = "";
+    } catch (error) {
+        console.error("[Naify] 프리셋 조회 실패:", error);
+        getInput("preset-status").textContent = "프리셋 정보를 불러오지 못했습니다.";
+    } finally {
+        setSettingsBusy(settingsBusy);
+    }
+
+    return refreshed;
 }
 
 /** 현재 입력값을 NaifyConfig 요청 구조로 변환. */
@@ -168,12 +231,12 @@ function collectConfig() {
 
 /** 현재 설정 저장 및 서버 보정값 반영. */
 async function saveConfig() {
-    if (settingsBusy) return;
+    if (settingsBusy || !settingsReady) return;
     setSettingsBusy(true);
     const statusElement = getInput("save-status");
-    const config = collectConfig();
 
     try {
+        const config = collectConfig();
         const response = await fetch("/config", {
             method: "PUT",
             headers: {
@@ -184,14 +247,20 @@ async function saveConfig() {
         });
 
         if (!response.ok) {
-            showTemporaryStatus(statusElement, `설정 저장 실패 (HTTP ${response.status})`);
+            const message = await getResponseError(response);
+            showTemporaryStatus(statusElement, `설정 저장 실패: ${message}`, 7000);
             return;
         }
 
-        showTemporaryStatus(statusElement, "설정 저장 완료!");
-        await loadConfig();
+        const refreshed = await loadConfig();
+        showTemporaryStatus(statusElement, refreshed
+            ? "설정 저장 완료!" : "설정 저장 완료 · 화면 갱신 실패");
+        await loadCacheGallery();
     } catch (error) {
-        showTemporaryStatus(statusElement, "서버에 연결할 수 없습니다.");
+        // 응답 유실 시 저장 여부의 임의 판단 및 자동 재요청 방지.
+        settingsReady = false;
+        await refreshSettings();
+        showTemporaryStatus(statusElement, "설정 저장 결과를 확인하지 못했습니다.", 7000);
         console.error("[Naify] 설정 저장 실패:", error);
     } finally {
         setSettingsBusy(false);
@@ -326,12 +395,11 @@ function createCacheImageElement(image) {
 /** 조회 결과를 이용한 갤러리 전체 렌더링. */
 function renderCacheGallery(images) {
     const gallery = getInput("cache-gallery");
-    gallery.replaceChildren();
 
     if (images.length === 0) {
         const empty = document.createElement("p");
         empty.textContent = "저장된 캐시 이미지가 없습니다.";
-        gallery.appendChild(empty);
+        gallery.replaceChildren(empty);
         return;
     }
 
@@ -343,6 +411,7 @@ function renderCacheGallery(images) {
 async function loadCacheGallery() {
     const version = ++cacheGalleryVersion;
     const statusElement = getInput("cache-status");
+    let refreshed = false;
 
     try {
         const response = await fetch("/cache/status", { cache: "no-store" });
@@ -351,7 +420,16 @@ async function loadCacheGallery() {
         }
 
         const data = await response.json();
-        if (version !== cacheGalleryVersion) return;
+        if (version !== cacheGalleryVersion) {
+            const superseded = null;
+            return superseded;
+        }
+        const valid = Number.isFinite(data?.cache_size) && data.cache_size >= 0
+            && Number.isInteger(data.image_count) && data.image_count >= 0
+            && Array.isArray(data.images) && data.images.every(image =>
+                typeof image?.id === "string" && typeof image.path === "string"
+                && Number.isFinite(image.size) && Number.isFinite(image.modified_at));
+        if (!valid) throw new Error("잘못된 캐시 응답");
 
         const sizeMB = (data.cache_size / (1024 * 1024)).toFixed(2);
         statusElement.textContent = `저장된 이미지 ${data.image_count}개 · 사용 용량 ${sizeMB} MB`;
@@ -363,13 +441,23 @@ async function loadCacheGallery() {
             if (updatedImage && updatedImage.modified_at !== selectedCacheImage.modified_at) {
                 selectedCacheImage = updatedImage;
                 getInput("image-dialog-preview").src = getCacheImageUrl(updatedImage);
+            } else if (!updatedImage) {
+                selectedImageRegenerable = false;
+                syncRegenerationButtons();
+                getInput("image-dialog-status").textContent = "캐시에 이미지가 없습니다.";
             }
         }
+        refreshed = true;
     } catch (error) {
-        if (version !== cacheGalleryVersion) return;
+        if (version !== cacheGalleryVersion) {
+            const superseded = null;
+            return superseded;
+        }
         statusElement.textContent = "캐시 목록을 불러오지 못했습니다.";
         console.error("[Naify] 캐시 조회 실패:", error);
     }
+
+    return refreshed;
 }
 
 // 06. 이미지 상세 및 재생성.
@@ -429,27 +517,31 @@ async function regenerateSelectedImage(mode) {
     regeneratingImages.add(imageId);
     syncRegenerationButtons();
     status.textContent = "재생성 대기 또는 진행 중...";
+    let receivedResponse = false;
     try {
         const response = await fetch(`/cache/image/${encodeURIComponent(imageId)}/regenerate/${mode}`, {
             method: "POST",
             headers: { "X-Naify-Action": "regenerate-image" }
         });
+        receivedResponse = true;
         if (!response.ok) {
-            const payload = await response.json().catch(() => null);
-            throw new Error(payload?.detail || `HTTP ${response.status}`);
+            throw new Error(await getResponseError(response));
         }
         // 파일 수정 시각의 정밀도와 무관한 재생성 이미지 URL 갱신.
         const revision = regeneratedImageVersions.get(imageId) ?? 0;
         regeneratedImageVersions.set(imageId, revision + 1);
-        await loadCacheGallery();
+        const refreshed = await loadCacheGallery();
         if (selectedCacheImage?.id === imageId) {
             // 동일 해시의 이미지 교체에 따른 브라우저 캐시 우회.
             getInput("image-dialog-preview").src = getCacheImageUrl(selectedCacheImage);
-            showTemporaryStatus(status, "재생성 완료!");
+            showTemporaryStatus(status, refreshed === false
+                ? "재생성 완료 · 캐시 목록 갱신 실패" : "재생성 완료!");
         }
     } catch (error) {
+        await loadCacheGallery();
         if (selectedCacheImage?.id === imageId) {
-            showTemporaryStatus(status, `재생성 실패: ${error.message}`, 7000);
+            const prefix = receivedResponse ? "재생성 실패" : "재생성 결과 확인 실패";
+            showTemporaryStatus(status, `${prefix}: ${error.message}`, 7000);
         }
     } finally {
         regeneratingImages.delete(imageId);
@@ -464,11 +556,13 @@ async function deleteCachedImage(image, button) {
         const response = await fetch(`/cache/image/${encodeURIComponent(image.id)}`, {
             method: "DELETE", headers: { "X-Naify-Action": "delete-image" }
         });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        await loadCacheGallery();
-        showTemporaryStatus(getInput("cache-action-status"), "이미지를 삭제했습니다.");
+        if (!response.ok) throw new Error(await getResponseError(response));
+        const refreshed = await loadCacheGallery();
+        showTemporaryStatus(getInput("cache-action-status"), refreshed === false
+            ? "이미지 삭제 완료 · 목록 갱신 실패" : "이미지를 삭제했습니다.");
     } catch (error) {
-        showTemporaryStatus(getInput("cache-action-status"), `삭제 실패: ${error.message}`);
+        await loadCacheGallery();
+        showTemporaryStatus(getInput("cache-action-status"), `삭제 결과 확인 실패: ${error.message}`);
     } finally {
         button.disabled = false;
     }
@@ -491,14 +585,16 @@ async function clearAllCache() {
             headers: { "X-Naify-Action": "clear-cache" }
         });
         if (!response.ok) {
-            throw new Error(`캐시 삭제 실패: HTTP ${response.status}`);
+            throw new Error(await getResponseError(response));
         }
 
         const result = await response.json();
-        showTemporaryStatus(statusElement, `캐시 이미지 ${result.deleted_count}개를 삭제했습니다.`);
-        await loadCacheGallery();
+        const refreshed = await loadCacheGallery();
+        const suffix = refreshed === false ? " · 목록 갱신 실패" : "";
+        showTemporaryStatus(statusElement, `캐시 이미지 ${result.deleted_count}개 삭제 완료${suffix}`);
     } catch (error) {
-        showTemporaryStatus(statusElement, "캐시 삭제에 실패했습니다.");
+        await loadCacheGallery();
+        showTemporaryStatus(statusElement, `캐시 삭제 결과 확인 실패: ${error.message}`);
         console.error("[Naify] 캐시 삭제 실패:", error);
     } finally {
         button.disabled = false;
@@ -524,13 +620,13 @@ async function cancelPendingGenerationRequests() {
         });
 
         if (!response.ok) {
-            throw new Error(`대기 요청 취소 실패: HTTP ${response.status}`);
+            throw new Error(await getResponseError(response));
         }
 
         const result = await response.json();
         showTemporaryStatus(statusElement, `대기 요청 ${result.cancelled_count}건을 취소했습니다.`);
     } catch (error) {
-        showTemporaryStatus(statusElement, "대기 요청 취소에 실패했습니다.");
+        showTemporaryStatus(statusElement, `대기 요청 취소 결과 확인 실패: ${error.message}`);
         console.error("[Naify] 대기 요청 취소 실패:", error);
     } finally {
         button.disabled = false;
@@ -677,11 +773,29 @@ function renderServerLog(event) {
     if (atBottom) output.scrollTop = output.scrollHeight;
 }
 
+/** SSE 대기열 스냅샷의 필수 자료형과 값 범위 확인. */
+function isValidQueueSnapshot(snapshot) {
+    const active = snapshot?.active;
+    const validActive = active === null || (
+        typeof active?.id === "string"
+        && Number.isFinite(active.started_at)
+        && Number.isFinite(active.progress)
+        && active.progress >= 0 && active.progress <= 100
+    );
+    const valid = validActive && Array.isArray(snapshot?.waiting)
+        && snapshot.waiting.every(id => typeof id === "string")
+        && Number.isInteger(snapshot.count) && snapshot.count === snapshot.waiting.length
+        && Number.isInteger(snapshot.cache_revision) && snapshot.cache_revision >= 0;
+
+    return valid;
+}
+
 /** 구조화된 대기열 스냅샷 반영 및 캐시 변경 감지. */
 function receiveQueueSnapshot(event) {
     let snapshot;
     try {
         snapshot = JSON.parse(event.data);
+        if (!isValidQueueSnapshot(snapshot)) throw new Error("잘못된 대기열 응답");
     } catch (error) {
         console.error("[Naify] 잘못된 대기열 데이터:", error);
         return;
@@ -706,6 +820,12 @@ function connectServerLogs() {
     stream.onopen = () => {
         status.textContent = "● 연결됨";
         status.classList.remove("disconnected");
+
+        // 최초 동기화 실패 또는 재연결 이후 설정 복구.
+        if (!settingsReady && !settingsBusy) {
+            setSettingsBusy(true);
+            refreshSettings().finally(() => setSettingsBusy(false));
+        }
     };
     stream.onmessage = renderServerLog;
     stream.addEventListener("queue", receiveQueueSnapshot);
@@ -762,9 +882,7 @@ getInput("cache-gallery-panel").addEventListener("toggle", (event) => {
     }
 });
 setSettingsBusy(true);
-Promise.all([loadPresets(), loadConfig()])
-    .catch(error => showTemporaryStatus(getInput("preset-status"), error.message))
-    .finally(() => setSettingsBusy(false));
+refreshSettings().finally(() => setSettingsBusy(false));
 loadApiKeyStatus();
 connectServerLogs();
 enableLogResize();

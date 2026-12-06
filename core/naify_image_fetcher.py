@@ -16,7 +16,8 @@ from core import naify_cache
 from core.naify_api_work import generate_image_stream
 from core.naify_cache import get_image_from_cache
 from core.naify_config import NaifyConfig, NaifySecrets
-from core.naify_image_optimizer import optimize_image
+from core.naify_file_io import storage_http_error
+from core.naify_image_optimizer import ImageOptimizationError, InvalidWebPError, optimize_image
 from core.naify_logger import print_log
 from core.naify_regeneration import make_regeneration_metadata
 
@@ -233,20 +234,43 @@ def process_generation_request(
         metadata = make_regeneration_metadata(
             request.prompt, request.char1, request.char2, request.char3, config
         )
-        image_bytes = optimize_image(
-            image_bytes, quality=config.cache.webp_quality, metadata=metadata
-        )
-        naify_cache.save_image_to_cache(image_id, image_bytes)
+        try:
+            image_bytes = optimize_image(
+                image_bytes, quality=config.cache.webp_quality, metadata=metadata
+            )
+        except InvalidWebPError as exc:
+            raise HTTPException(status_code=502, detail="Invalid NovelAI WebP image") from exc
+        except ImageOptimizationError as exc:
+            # 정상 원본의 압축 실패 시 일반 생성 결과 보존 및 재생성 캐시 보호.
+            if request.force_regeneration:
+                raise HTTPException(status_code=500, detail="Image optimization failed") from exc
 
-        # 생성 설정과 압축 품질은 등록 시점, 용량 제한은 저장 시점 정책 적용.
-        if trim_current_cache is None:
-            naify_cache.trim_cache(config.cache)
-        else:
-            trim_current_cache()
+            print_log(image_id, "Warning | optimization failed | returning original without cache")
+            return image_bytes
+
+        try:
+            naify_cache.save_image_to_cache(image_id, image_bytes)
+        except OSError as exc:
+            if request.force_regeneration:
+                raise storage_http_error(exc) from exc
+
+            # 일반 생성의 캐시 저장 실패와 생성 결과 반환의 분리.
+            print_log(image_id, f"Warning | cache save failed | {type(exc).__name__} | uncached")
+            return image_bytes
+
+        # 성공한 이미지 교체와 후속 용량 정리의 분리.
+        try:
+            if trim_current_cache is None:
+                naify_cache.trim_cache(config.cache)
+            else:
+                trim_current_cache()
+        except OSError as exc:
+            print_log(image_id, f"Warning | cache trim failed | {type(exc).__name__}")
+        finally:
+            with queue_state_lock:
+                cache_revision += 1
 
         elapsed = time.perf_counter() - started_at
-        with queue_state_lock:
-            cache_revision += 1
 
         print_log(
             image_id,

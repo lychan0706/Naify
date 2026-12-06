@@ -4,6 +4,7 @@ import base64
 import binascii
 import io
 import json
+import math
 import zipfile
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any, Final, Literal
@@ -25,6 +26,11 @@ def validate_api_key(api_key: str) -> ApiKeyStatus:
     """API 키 유효성 및 인증 서버 연결 상태 확인."""
     if not api_key.strip():
         status: ApiKeyStatus = "missing"
+        return status
+
+    # HTTP 헤더에 사용할 수 없는 인증 정보의 사전 차단.
+    if not api_key.isascii() or any(not 33 <= ord(char) <= 126 for char in api_key):
+        status = "invalid"
         return status
 
     try:
@@ -205,7 +211,7 @@ def iter_generation_events(lines: Iterable[str]) -> Iterator[tuple[str, dict[str
             return parsed_event
         try:
             payload = json.loads(data)
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             raise fastapi.HTTPException(status_code=502, detail="Invalid NovelAI stream event") from exc
         if not isinstance(payload, dict):
             raise fastapi.HTTPException(status_code=502, detail="Invalid NovelAI stream event")
@@ -215,6 +221,8 @@ def iter_generation_events(lines: Iterable[str]) -> Iterator[tuple[str, dict[str
 
     for line in lines:
         if not line.strip():
+            if "\n".join(data_lines) == "[DONE]":
+                return
             parsed = parse_event()
             if parsed is not None:
                 yield parsed
@@ -275,7 +283,11 @@ def generate_image_stream(
                 if event_type == "intermediate":
                     step = event.get("step_ix")
                     steps = event.get("steps") or naify_config.generation.steps
-                    if isinstance(step, int) and isinstance(steps, (int, float)) and steps > 0:
+                    if (
+                        type(step) is int and 0 <= step <= 1_000_000
+                        and type(steps) in (int, float) and 1 <= steps <= 1_000_000
+                        and math.isfinite(steps)
+                    ):
                         percent = max(0, min(99, round((step + 1) / steps * 100)))
                         if percent > last_progress:
                             last_progress = percent
@@ -290,6 +302,12 @@ def generate_image_stream(
                         final_image = base64.b64decode(encoded, validate=True)
                     except (binascii.Error, ValueError) as exc:
                         raise fastapi.HTTPException(status_code=502, detail="Invalid NovelAI final image") from exc
+
+                    if not is_webp(final_image):
+                        raise fastapi.HTTPException(status_code=502, detail="Invalid NovelAI image response")
+
+                    # 최종 이미지 수신 이후 불필요한 스트림 대기 방지.
+                    break
 
     except httpx.TimeoutException as exc:
         print_log(image_id, f"NovelAI timeout | {type(exc).__name__}")

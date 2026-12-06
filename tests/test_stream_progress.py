@@ -3,8 +3,10 @@
 import base64
 import json
 import unittest
+from collections.abc import Iterator
 from unittest.mock import MagicMock, Mock, patch
 
+import httpx
 from fastapi import HTTPException
 
 from core import naify_api_work, naify_config
@@ -52,6 +54,31 @@ class StreamProgressTests(unittest.TestCase):
         args, kwargs = stream.call_args
         self.assertEqual(args, ("POST", naify_api_work.NAI_STREAM_URL))
         self.assertEqual(kwargs["json"]["parameters"]["stream"], "sse")
+
+    def test_final_event_stops_stream_before_late_timeout(self) -> None:
+        def lines() -> Iterator[str]:
+            yield "event: final"
+            yield "data: " + json.dumps({"image": base64.b64encode(WEBP).decode("ascii")})
+            yield ""
+            raise httpx.ReadTimeout("late timeout")
+
+        response = Mock(status_code=200)
+        response.iter_lines.return_value = lines()
+        with patch.object(naify_api_work.httpx, "stream") as stream:
+            stream.return_value.__enter__.return_value = response
+            result = naify_api_work.generate_image_stream(
+                "id", naify_config.NaifySecrets(), naify_config.NaifyConfig(), "scene"
+            )
+
+        self.assertEqual(result, WEBP)
+
+    def test_done_terminates_event_parser(self) -> None:
+        def lines() -> Iterator[str]:
+            yield "data: [DONE]"
+            yield ""
+            raise httpx.ReadTimeout("late timeout")
+
+        self.assertEqual(list(naify_api_work.iter_generation_events(lines())), [])
 
     def test_stream_fails_without_final_image(self) -> None:
         response = Mock(status_code=200)

@@ -12,7 +12,7 @@ from urllib.parse import unquote_plus
 
 import fastapi
 from fastapi import Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
@@ -23,6 +23,7 @@ from core.naify_config import (
     NaifyConfig, NaifyConfigStore, NaifySecrets,
     load_config_store, load_secrets, save_config_store, save_secrets
 )
+from core.naify_file_io import storage_http_error
 from core.naify_logger import print_log, wait_for_logs
 from core.naify_paths import WEB_DIR, ensure_data_dirs
 from core.naify_regeneration import read_regeneration_metadata
@@ -34,11 +35,24 @@ async def lifespan(app: fastapi.FastAPI) -> AsyncIterator[None]:
     """사용자 설정 초기화, Worker 시작 및 Manager 수명주기 관리."""
     global naify_preset_store, naify_config, naify_secrets
 
-    ensure_data_dirs()
-    with config_lock:
-        naify_preset_store = load_config_store()
-        naify_config = naify_preset_store.active_config()
-        naify_secrets = load_secrets()
+    startup_stage = "data directories"
+    try:
+        ensure_data_dirs()
+        with config_lock:
+            startup_stage = "config.json"
+            preset_store = load_config_store()
+            config = preset_store.active_config()
+            startup_stage = "secrets.json"
+            secrets = load_secrets()
+
+            naify_preset_store = preset_store
+            naify_config = config
+            naify_secrets = secrets
+    except (OSError, ValueError, RecursionError) as exc:
+        # 손상 파일 보존 및 설정 원문과 인증 정보의 Traceback 노출 방지.
+        message = f"Startup failed | {startup_stage} | {type(exc).__name__}"
+        print_log(content=message)
+        raise RuntimeError(message) from None
 
     app.state.shutting_down = False
     app.state.active_requests = 0
@@ -77,6 +91,22 @@ app.state.active_requests = 0
 app.state.request_condition = threading.Condition()
 app.state.manager_connections = 0
 app.state.manager_disconnected_at = None
+
+
+@app.exception_handler(OSError)
+async def handle_storage_error(request: Request, error: OSError) -> JSONResponse:
+    """파일 시스템 오류 응답 공통화 및 민감한 파일 경로 노출 방지."""
+    http_error = storage_http_error(error)
+    await run_in_threadpool(
+        print_log, content=f"Storage error | HTTP {http_error.status_code} | {type(error).__name__}"
+    )
+    response = JSONResponse(
+        status_code=http_error.status_code,
+        content={"detail": http_error.detail}
+    )
+
+    return response
+
 
 app.mount(
     "/static",
@@ -248,7 +278,10 @@ def update_config(config: NaifyConfig, request: Request) -> None:
         updated_store = naify_preset_store.model_copy(deep=True)
         updated_store.update_active(config)
         commit_presets(updated_store)
-        naify_cache.trim_cache(naify_config.cache)
+        try:
+            naify_cache.trim_cache(naify_config.cache)
+        except OSError as exc:
+            print_log(content=f"Warning | cache trim failed | {type(exc).__name__}")
 
     print_log(content="Config saved")
 

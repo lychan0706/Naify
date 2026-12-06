@@ -34,7 +34,10 @@ def get_image_from_cache(image_id: str) -> bytes | None:
     """이미지 ID에 해당하는 WebP 데이터 조회."""
     with cache_lock:
         image_path = CACHE_DIR / f"{image_id}.webp"
-        image_bytes = image_path.read_bytes() if image_path.is_file() else None
+        try:
+            image_bytes = image_path.read_bytes()
+        except FileNotFoundError:
+            image_bytes = None
 
     return image_bytes
 
