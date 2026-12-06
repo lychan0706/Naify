@@ -78,6 +78,8 @@ def run() -> None:
                 route.fulfill(json={"cache_size": sum(image["size"] for image in IMAGES)})
             elif path == "/cache/status":
                 route.fulfill(json={"image_count": len(IMAGES), "cache_size": sum(image["size"] for image in IMAGES), "images": IMAGES})
+            elif path.startswith("/generation/preview/"):
+                route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="green"/></svg>')
             elif path.endswith("/metadata"):
                 route.fulfill(json={"available": True, "metadata": {"prompt": "sample", "generation": CONFIG["generation"]}})
             elif "/regenerate/" in path:
@@ -100,6 +102,13 @@ def run() -> None:
         assert page.locator("#preset-select option").evaluate_all("els => els.map(el => el.value)") == ["가나다", "나무", "alpha", "default", "other", "zeta"]
         expect(page.locator("#preset-select")).to_have_value("default")
         print("PASS: alphabetical preset sorting and selection")
+        expect(page.locator("#preset-count")).to_have_text("6개")
+        assert page.locator(".preset-actions svg").count() == 3
+        assert page.evaluate("""() => {
+            const a=document.querySelector('.preset-controls').getBoundingClientRect();
+            const b=document.querySelector('.preset-actions').getBoundingClientRect();
+            return Math.abs(a.right-b.right)<1;
+        }""")
         base = page.locator("#base_prompt")
         nega = page.locator("#negative_prompt")
         expect(nega).to_be_hidden()
@@ -213,6 +222,32 @@ def run() -> None:
         print("PASS: deletion from modal and thumbnail")
 
         page.evaluate("""() => {
+          const stream=mockStreams[0];
+          window.activeTest={id:'c'.repeat(64),started_at:Date.now()/1000,progress:0,stage:'requesting',preview_revision:0};
+          stream.emitQueue({active:activeTest,waiting:['queued'],count:1,cache_revision:0});
+          window.liveNode=document.querySelector('.live-generation-card');
+        }""")
+        expect(page.locator(".live-generation-card")).to_have_count(1)
+        expect(page.locator(".live-generation-status")).to_have_text("API 응답 대기")
+        expect(page.locator(".live-generation-spinner")).to_be_visible()
+        page.evaluate("""() => {
+          activeTest.progress=60; activeTest.stage='streaming'; activeTest.preview_revision=1;
+          mockStreams[0].emitQueue({active:activeTest,waiting:['queued','queued2'],count:2,cache_revision:0});
+        }""")
+        expect(page.locator(".live-generation-preview img")).to_be_visible()
+        expect(page.locator(".live-generation-status")).to_have_text("60%")
+        assert page.evaluate("liveNode===document.querySelector('.live-generation-card')")
+        assert page.locator("#cache-gallery figure").count() == 1
+        IMAGES.append({"id":"c"*64,"path":"/cache/c.webp","size":1000,"modified_at":3})
+        page.evaluate("mockStreams[0].emitQueue({active:null,waiting:[],count:0,cache_revision:1})")
+        expect(page.locator("#cache-gallery figure[data-image-id]")).to_have_count(1)
+        expect(page.locator(".live-generation-card")).to_have_count(0)
+        assert page.evaluate("liveNode===document.querySelector('#cache-gallery figure[data-image-id]')")
+        page.locator("#cache-gallery [data-cache-action=delete]").click()
+        expect(page.locator("#cache-gallery figure")).to_have_count(0)
+        print("PASS: single active card, live preview, no waiting tiles, final DOM reuse")
+
+        page.evaluate("""() => {
           const stream = mockStreams[0];
           stream.emitQueue({active:{id:'running',started_at:Date.now()/1000,progress:20},waiting:['queued'],count:1,cache_revision:0});
           window.runningNode = document.querySelector('.running');
@@ -229,6 +264,7 @@ def run() -> None:
         }""")
         expect(page.locator("#overview-waiting")).to_have_text("1")
         page.locator("#tab-logs").click()
+        page.evaluate("mockStreams[0].emitQueue({active:null,waiting:[],count:0,cache_revision:1})")
         page.evaluate("""() => {
           mockStreams[0].emitLog(1,'[00:00:00.000] abcdef | Queued');
           mockStreams[0].emitLog(2,'[00:00:00.000] abcdef | Warning | cache failed');
@@ -249,6 +285,7 @@ def run() -> None:
         print("PASS: directional tab slide and compact resolution inputs")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(page.locator("#prompt-toggle")).to_be_visible()
+        assert page.locator(".preset-actions button").evaluate_all("els=>Math.max(...els.map(e=>e.clientWidth))-Math.min(...els.map(e=>e.clientWidth))") <= 1
         expect(page.locator("#generation-toggle")).to_be_visible()
         page.locator("#base_prompt").fill("temporary prompt")
         page.locator("#prompt-toggle").click()

@@ -7,7 +7,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field
 from hashlib import sha256
 from queue import Queue
-from typing import Callable, TypedDict
+from typing import Callable, NotRequired, TypedDict
 
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
@@ -43,6 +43,8 @@ class ActiveGeneration(TypedDict):
     id: str
     started_at: float
     progress: int
+    stage: NotRequired[str]
+    preview_revision: NotRequired[int]
 
 
 class QueueSnapshot(TypedDict):
@@ -58,6 +60,8 @@ generation_request_queue: Queue[GenerationRequest | None] = Queue()
 queue_state_lock = threading.Lock()
 active_generation: ActiveGeneration | None = None
 cache_revision = 0
+preview_revision = 0
+latest_preview: tuple[bytes, str] | None = None
 
 # Worker 종료 시작과 신규 요청 등록의 원자적 처리.
 worker_admission_lock = threading.Lock()
@@ -90,6 +94,28 @@ def set_generation_progress(percent: int) -> None:
     with queue_state_lock:
         if active_generation is not None:
             active_generation["progress"] = percent
+            active_generation["stage"] = "streaming"
+
+
+def set_generation_preview(image_bytes: bytes, media_type: str) -> None:
+    """현재 작업의 최신 프리뷰 한 장만 메모리에 유지."""
+    global latest_preview, preview_revision
+    with queue_state_lock:
+        if active_generation is not None:
+            preview_revision += 1
+            latest_preview = (image_bytes, media_type)
+            active_generation["preview_revision"] = preview_revision
+            active_generation["stage"] = "streaming"
+
+
+def get_generation_preview(revision: int) -> tuple[bytes, str] | None:
+    """요청한 프리뷰 번호와 일치하는 활성 작업 이미지 반환."""
+    with queue_state_lock:
+        preview = latest_preview if (
+            active_generation is not None and active_generation.get("preview_revision") == revision
+        ) else None
+
+    return preview
 
 
 async def fetch_image(
@@ -202,7 +228,7 @@ def process_generation_request(
     Returns:
         캐시에서 찾거나 새로 생성한 WebP 이미지 바이트.
     """
-    global active_generation, cache_revision
+    global active_generation, cache_revision, latest_preview
 
     image_id = request.image_id
     config = request.config
@@ -215,7 +241,11 @@ def process_generation_request(
 
     started_at = time.perf_counter()
     with queue_state_lock:
-        active_generation = {"id": image_id, "started_at": time.time(), "progress": 0}
+        latest_preview = None
+        active_generation = {
+            "id": image_id, "started_at": time.time(), "progress": 0,
+            "stage": "requesting", "preview_revision": 0
+        }
 
     print_log(image_id, "Generating")
     try:
@@ -227,8 +257,13 @@ def process_generation_request(
             char1=request.char1,
             char2=request.char2,
             char3=request.char3,
-            on_progress=set_generation_progress
+            on_progress=set_generation_progress,
+            on_preview=set_generation_preview
         )
+        with queue_state_lock:
+            if active_generation is not None:
+                active_generation["stage"] = "saving"
+                active_generation["progress"] = 100
 
         original_size = len(image_bytes)
         metadata = make_regeneration_metadata(
@@ -281,6 +316,7 @@ def process_generation_request(
     finally:
         with queue_state_lock:
             active_generation = None
+            latest_preview = None
 
     return image_bytes
 

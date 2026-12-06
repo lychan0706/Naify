@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Naify Manager</title>
-    <link rel="stylesheet" href="/static/style.css?v=gallery-prompt-1">
+    <link rel="stylesheet" href="/static/style.css?v=live-gallery-1">
 </head>
 <body>
     <header class="page-header">
@@ -41,13 +41,14 @@
         </nav>
         <div class="tab-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings">
             <section class="settings-card preset-panel">
-        <h2>설정 프리셋</h2>
+        <div class="preset-heading"><h2>설정 프리셋</h2><span id="preset-count" class="muted">—</span></div>
         <div class="preset-controls">
-            <label for="preset-select">활성 프리셋</label>
             <select id="preset-select" aria-label="설정 프리셋 선택"></select>
-            <button type="button" id="preset-create">새 프리셋</button>
-            <button type="button" id="preset-rename">이름 변경</button>
-            <button type="button" id="preset-delete" class="danger-button">삭제</button>
+            <div class="preset-actions">
+                <button type="button" id="preset-create" class="secondary-button" title="새 프리셋" aria-label="새 프리셋"><span>새 프리셋</span></button>
+                <button type="button" id="preset-rename" class="secondary-button" title="이름 변경" aria-label="이름 변경"><span>이름 변경</span></button>
+                <button type="button" id="preset-delete" class="secondary-button" title="삭제" aria-label="삭제"><span>삭제</span></button>
+            </div>
         </div>
         <p id="preset-status" role="status"></p>
     </section>
@@ -64,7 +65,7 @@
             <div class="settings-fields" id="prompt-fields">
                 <div class="prompt-tabs" role="tablist" aria-label="프롬프트 종류">
                     <button type="button" role="tab" id="prompt-tab-base" aria-selected="true" aria-controls="prompt-panel-base">Base Prompt</button>
-                    <button type="button" role="tab" id="prompt-tab-nega" aria-selected="false" aria-controls="prompt-panel-nega" tabindex="-1">Nega Prompt</button>
+                    <button type="button" role="tab" id="prompt-tab-nega" aria-selected="false" aria-controls="prompt-panel-nega" tabindex="-1">Undesired Content</button>
                 </div>
                 <div id="prompt-panel-base" role="tabpanel" aria-labelledby="prompt-tab-base">
                     <textarea id="base_prompt" aria-label="기본 프롬프트" rows="1"></textarea>
@@ -165,8 +166,10 @@
                         <input type="range" id="thumbnail-columns" min="1" max="4" value="4" step="1" disabled>
                         <output id="thumbnail-columns-value" for="thumbnail-columns">4열</output>
                     </label>
-                    <button type="button" id="refresh-cache" class="secondary-button cache-toolbar-icon" title="목록 새로고침" aria-label="목록 새로고침"></button>
-                    <button type="button" id="clear-cache" class="danger-button cache-toolbar-icon" title="캐시 전체 삭제" aria-label="캐시 전체 삭제"></button>
+                    <div class="cache-toolbar-buttons">
+                        <button type="button" id="refresh-cache" class="secondary-button cache-toolbar-icon" title="목록 새로고침" aria-label="목록 새로고침"></button>
+                        <button type="button" id="clear-cache" class="danger-button cache-toolbar-icon" title="캐시 전체 삭제" aria-label="캐시 전체 삭제"></button>
+                    </div>
                 </div>
                 <p class="cache-action-legend muted"><span id="legend-original">원본 설정 재생성</span><span id="legend-current">현재 저장된 설정 재생성</span><span id="legend-delete">삭제</span></p>
                 <p id="cache-action-status" role="status"></p>
@@ -241,6 +244,6 @@
         <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
         <button type="button" id="save-button" disabled>설정 저장</button>
     </div>
-    <script src="/static/manager.js?v=gallery-prompt-1" defer></script>
+    <script src="/static/manager.js?v=live-gallery-1" defer></script>
 </body>
 </html>

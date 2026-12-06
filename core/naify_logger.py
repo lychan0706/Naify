@@ -32,12 +32,12 @@ def print_log(image_id: str = "SERVER", content: str = "") -> None:
             pass
 
 
-def wait_for_logs(last_seen_id: int) -> list[tuple[int, str]]:
+def wait_for_logs(last_seen_id: int, timeout: float = LOG_WAIT_SECONDS) -> list[tuple[int, str]]:
     """새 로그 도착 또는 Heartbeat 주기까지 대기 후 미전송 로그 반환."""
     with log_condition:
         log_condition.wait_for(
             lambda: last_log_id > last_seen_id,
-            timeout=LOG_WAIT_SECONDS
+            timeout=timeout
         )
         new_logs = [
             (log_id, log)

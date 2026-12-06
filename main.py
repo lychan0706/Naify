@@ -230,7 +230,11 @@ async def stream_logs(request: Request) -> StreamingResponse:
         previous_snapshot = None
         try:
             while not app.state.shutting_down and not await request.is_disconnected():
-                new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id)
+                # 생성 중 프리뷰 및 진행률의 짧은 갱신 주기.
+                if previous_snapshot and previous_snapshot["active"] is not None:
+                    new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id, 0.2)
+                else:
+                    new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id)
                 if app.state.shutting_down:
                     break
 
@@ -424,6 +428,24 @@ def update_secrets(secrets: NaifySecrets, request: Request) -> None:
 
 
 # 캐시 갤러리 조회 및 관리.
+@app.get("/generation/preview/{revision}")
+def get_generation_preview(revision: int, request: Request) -> fastapi.Response:
+    """Manager 전용 활성 생성 프리뷰 조회 및 브라우저 캐시 방지."""
+    if request.headers.get("x-naify-action") != "read-preview":
+        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
+    preview = naify_image_fetcher.get_generation_preview(revision)
+    if preview is None:
+        raise fastapi.HTTPException(status_code=404, detail="Generation preview expired")
+
+    image_bytes, media_type = preview
+    response = fastapi.Response(
+        content=image_bytes, media_type=media_type,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    )
+
+    return response
+
+
 @app.get("/cache/summary")
 def get_cache_summary() -> dict[str, int]:
     """이미지 목록 구성 없는 상단 캐시 용량 조회."""
