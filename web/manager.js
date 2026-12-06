@@ -42,13 +42,21 @@ let currentTab = "settings";
 
 /** Manager 연결을 유지하는 화면 내부 탭 전환. */
 function selectTab(name, focus = false) {
+    const previousIndex = TAB_NAMES.indexOf(currentTab);
+    const nextIndex = TAB_NAMES.indexOf(name);
+    if (nextIndex < 0) return;
+    const direction = nextIndex - previousIndex;
     currentTab = name;
     for (const tab of TAB_NAMES) {
         const selected = tab === name;
         const button = getInput("tab-" + tab);
         button.setAttribute("aria-selected", String(selected));
         button.tabIndex = selected ? 0 : -1;
-        getInput("panel-" + tab).hidden = !selected;
+        const panel = getInput("panel-" + tab);
+        if (selected && direction !== 0) {
+            panel.dataset.slide = direction > 0 ? "next" : "previous";
+        }
+        panel.hidden = !selected;
         if (selected && focus) button.focus();
     }
     if (name === "cache") {
@@ -198,7 +206,10 @@ async function loadPresets() {
     activePreset = data.active_preset;
     const select = getInput("preset-select");
     select.replaceChildren();
-    for (const name of data.names) {
+    const sortedNames = [...data.names].sort((a, b) => a.localeCompare(b, "ko", {
+        sensitivity: "variant", numeric: false
+    }));
+    for (const name of sortedNames) {
         select.add(new Option(name, name));
     }
     select.value = activePreset;

@@ -65,7 +65,7 @@ def run() -> None:
             elif path.startswith("/static/"):
                 route.fulfill(path=ROOT / "web" / path.split("/")[-1])
             elif path == "/presets":
-                route.fulfill(json={"active_preset": "default", "names": ["default", "other"]})
+                route.fulfill(json={"active_preset": "default", "names": ["zeta", "나무", "default", "가나다", "alpha", "other"]})
             elif path == "/config":
                 if route.request.method == "PUT":
                     CONFIG.update(route.request.post_data_json)
@@ -97,6 +97,9 @@ def run() -> None:
         page.goto("http://127.0.0.1:8000/")
         expect(page.locator("#dirty-status")).to_have_text("모든 설정 저장됨")
         expect(page.locator("#save-button")).to_be_disabled()
+        assert page.locator("#preset-select option").evaluate_all("els => els.map(el => el.value)") == ["가나다", "나무", "alpha", "default", "other", "zeta"]
+        expect(page.locator("#preset-select")).to_have_value("default")
+        print("PASS: alphabetical preset sorting and selection")
         assert page.locator(".settings-grid > section").first.locator("#prompt-fields").count() == 1
         expect(page.locator("#prompt-toggle")).to_be_hidden()
         expect(page.locator("#generation-toggle")).to_be_hidden()
@@ -130,6 +133,8 @@ def run() -> None:
         assert "/cache/summary" in requests, requests
         expect(page.locator("#max_cache_size")).to_be_hidden()
         page.locator("#tab-cache").click()
+        expect(page.locator("#panel-cache")).to_have_attribute("data-slide", "next")
+        assert page.locator("#panel-cache").evaluate("el => getComputedStyle(el).animationName") == "panel-slide-next"
         expect(page.locator("#panel-settings")).to_be_hidden()
         expect(page.locator("#max_cache_size")).to_be_visible()
         assert page.locator("#cache-gallery-panel").evaluate("el => el.tagName") == "SECTION"
@@ -216,6 +221,11 @@ def run() -> None:
 
         page.set_viewport_size({"width": 390, "height": 844})
         page.locator("#tab-settings").click()
+        expect(page.locator("#panel-settings")).to_have_attribute("data-slide", "previous")
+        assert page.locator("#panel-settings").evaluate("el => getComputedStyle(el).animationName") == "panel-slide-previous"
+        assert page.locator("#width").evaluate("el => el.getBoundingClientRect().width") <= 65
+        assert page.locator("#height").evaluate("el => el.getBoundingClientRect().width") <= 65
+        print("PASS: directional tab slide and compact resolution inputs")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(page.locator("#prompt-toggle")).to_be_visible()
         expect(page.locator("#generation-toggle")).to_be_visible()
