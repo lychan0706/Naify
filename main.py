@@ -19,7 +19,7 @@ import httpx
 from fastapi import Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -650,6 +650,7 @@ class TestGenerationInput(BaseModel):
     token: str
     generation: GenerationConfig
     prompt_settings: GenerationPrompt
+    webp_quality: int | None = Field(default=None, ge=1, le=100)
     prompt: str = ""
     char1: str = ""
     char2: str = ""
@@ -665,6 +666,8 @@ async def generate_test_image(data: TestGenerationInput, request: Request) -> fa
         config, secrets = await run_in_threadpool(snapshot_settings)
         config.generation = data.generation.model_copy(deep=True)
         config.prompt = data.prompt_settings.model_copy(deep=True)
+        if data.webp_quality is not None:
+            config.cache.test_webp_quality = data.webp_quality
         preferred = request.headers.get("x-naify-resolution-priority", "height")
         config.generation.fit_resolution("width" if preferred == "width" else "height")
         image_id = sha256(uuid4().bytes).hexdigest()

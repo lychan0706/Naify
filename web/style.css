@@ -282,7 +282,8 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .action-dialog p { white-space: pre-line; color: var(--text-secondary); }
 #action-name-field, #action-name { display: block; width: 100%; }
 #action-name { margin-top: 6px; }
-.action-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: var(--section-gap); }
+.action-dialog-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: var(--section-gap); }
+@media (max-width:480px) { .action-dialog-buttons { flex-direction: column; } .action-dialog-buttons button { width: 100%; white-space: normal; } }
 
 /* 09. 변경 사항 저장 및 화면 전환. */
 .save-actions { position: fixed; right: 24px; bottom: max(12px,env(safe-area-inset-bottom)); z-index: 100; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 10px 12px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-card); box-shadow: 0 8px 24px rgb(0 0 0 / 30%); animation: save-enter var(--motion-normal) var(--motion-ease); }
@@ -339,7 +340,7 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .test-result-home { position: sticky; top: 2px; min-width: 0; }
 .test-result-card { min-width: 0; }
 #test-generate { width: 100%; margin-top: 12px; }
-.test-result-preview { display: grid; place-items: center; width: 100%; aspect-ratio: 1216 / 832; min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--bg-input); border-radius: var(--radius-control); overflow: hidden; }
+.test-result-preview { --test-preview-ratio: 1.46153846; --test-preview-max-height: 60dvh; display: grid; place-items: center; width: min(100%, calc(var(--test-preview-max-height) * var(--test-preview-ratio))); max-height: var(--test-preview-max-height); aspect-ratio: var(--test-preview-ratio); margin-inline: auto; min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--bg-input); border-radius: var(--radius-control); overflow: hidden; }
 .test-result-preview img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 #test-result-open { width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; background: transparent; border-radius: 0; }
 #test-result-open:hover, #test-result-open:disabled { background: transparent; opacity: 1; }
@@ -348,7 +349,6 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 #test-result-open:active:not(:disabled) { transform: none; }
 #test-result-open:focus-visible { outline-offset: -3px; }
 .test-result-preview p { padding: 12px; text-align: center; }
-#test-progress { margin-top: 12px; }
 #test-generation-status, #test-cache-action-status { overflow-wrap: anywhere; }
 #test-cache-meter-fill { height: 100%; width: 0; background: var(--color-success); border-radius: inherit; transition: width .3s ease; }
 #test-cache-meter.over-limit #test-cache-meter-fill { background: var(--color-warning); }
@@ -366,7 +366,7 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
     .test-cache-gallery { --cache-columns: 4; }
     #test-result-pinned .test-result-card { padding: 8px 10px; }
     #test-result-pinned h2 { font-size: 14px; margin-bottom: 4px; }
-    #test-result-pinned .test-result-preview { width: min(100%, 24dvh); margin-inline: auto; }
+    #test-result-pinned .test-result-preview { --test-preview-max-height: 24dvh; width: min(100%, 24dvh, calc(var(--test-preview-max-height) * var(--test-preview-ratio))); }
     #test-result-pinned .test-result-preview img { width: 100%; height: 100%; max-height: none; min-height: 0; }
     #test-result-pinned .test-result-preview p { font-size: 12px; padding: 4px; margin: 0; }
     #test-result-pinned #test-generate { min-height: 34px; margin-top: 6px; }
@@ -381,7 +381,7 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
     .page-header { max-height: 30dvh; margin-bottom: 4px; }
     .dashboard-tabs { margin-bottom: 4px; }
     .dashboard-tabs button { min-height: 30px; padding-block: 4px; }
-    #test-result-pinned .test-result-preview { width: min(100%, 16dvh); }
+    #test-result-pinned .test-result-preview { --test-preview-max-height: 16dvh; width: min(100%, 16dvh, calc(var(--test-preview-max-height) * var(--test-preview-ratio))); }
     #test-result-pinned h2 { margin: 0; font-size: 12px; }
     #test-result-pinned .test-result-card { padding: 4px 8px; }
     #test-result-pinned #test-generate { min-height: 28px; margin-top: 4px; }

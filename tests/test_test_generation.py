@@ -32,6 +32,7 @@ class TestGenerationTests(unittest.TestCase):
             "token": "a" * 64,
             "generation": {**self.config.generation.model_dump(), "steps": 31, "width": 3008, "height": 1216},
             "prompt_settings": {"base_prompt": "temporary base", "negative_prompt": "temporary UC"},
+            "webp_quality": 73,
             "prompt": "test scene", "char1": "first", "char2": "", "char3": "third"
         }
         with io.BytesIO() as output:
@@ -59,6 +60,8 @@ class TestGenerationTests(unittest.TestCase):
                 self.assertNotEqual(ids[0], ids[1])
                 self.assertEqual(generate.call_count, 2)
                 for call in generate.call_args_list:
+                    self.assertEqual(call.kwargs["naify_config"].cache.test_webp_quality, 73)
+                    self.assertEqual(call.kwargs["naify_config"].cache.webp_quality, 90)
                     self.assertEqual(call.kwargs["naify_config"].generation.steps, 31)
                     self.assertEqual(call.kwargs["naify_config"].generation.width, 3008)
                     self.assertEqual(call.kwargs["naify_config"].generation.height, 512)
@@ -78,6 +81,7 @@ class TestGenerationTests(unittest.TestCase):
                     self.assertEqual(metadata["metadata"]["prompt_settings"]["negative_prompt"], "temporary UC")
                     self.assertEqual(metadata["metadata"]["char3"], "third")
                     self.assertNotIn("nai_api_key", str(metadata))
+                self.assertEqual(self.config.cache.test_webp_quality, 90)
                 self.assertEqual(self.config.generation.steps, 28)
                 self.assertEqual(self.config.prompt.base_prompt, "saved base")
                 save.assert_not_called()
@@ -95,6 +99,8 @@ class TestGenerationTests(unittest.TestCase):
             self.assertEqual(self.client.post("/test/generate", json=self.body).status_code, 403)
             self.assertEqual(self.client.post("/test/generate", json={**self.body, "token": "../bad"},
                                               headers=self.headers).status_code, 400)
+            self.assertEqual(self.client.post("/test/generate", json={**self.body, "webp_quality": 101},
+                                              headers=self.headers).status_code, 422)
             self.assertEqual(self.client.get("/test-cache/status").status_code, 403)
             self.assertEqual(self.client.delete("/test-cache").status_code, 403)
             fetch.assert_not_called()
