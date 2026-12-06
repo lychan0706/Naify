@@ -4,7 +4,7 @@ on:
     branches: [main, regression-check]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -23,3 +23,19 @@ jobs:
           path: dist/Naify.exe
           if-no-files-found: error
           retention-days: 30
+      - name: Publish development EXE
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $short = $env:GITHUB_SHA.Substring(0, 7)
+          $tag = "dev-$short"
+          $notes = "Development build of $env:GITHUB_SHA. Automated regression tests passed; not a stable release."
+          gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag dist/Naify.exe --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $tag dist/Naify.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Naify development build $short" --notes $notes --prerelease --latest=false
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
