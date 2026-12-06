@@ -15,6 +15,7 @@ import fastapi
 import uvicorn
 
 from core import naify_image_fetcher
+from core.naify_file_io import write_bytes_atomically
 from core.naify_logger import print_log
 
 MANAGER_HOST = "127.0.0.1"
@@ -163,7 +164,7 @@ class NaifyServer(uvicorn.Server):
             await self.retry_compact_port()
             ready_path = os.environ.get("NAIFY_UPDATE_STARTUP_READY")
             if ready_path and not self.startup_ready_written:
-                Path(ready_path).write_text("ready", encoding="ascii")
+                write_bytes_atomically(Path(ready_path), b"ready")
                 self.startup_ready_written = True
                 os.environ.pop("NAIFY_UPDATE_STARTUP_READY", None)
 

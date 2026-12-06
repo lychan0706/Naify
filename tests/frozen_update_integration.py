@@ -101,6 +101,7 @@ def run(source: Path, destination: Path) -> None:
                 assert config["generation"]["steps"] == 31, "Saved settings not preserved"
                 assert "Helper ready; graceful shutdown permitted" in message
                 assert "Executable replaced" in message
+                assert "Updated server startup confirmed" in message
                 assert not list(root.glob(".naify-*.update")), "Temporary EXE not removed"
                 response = client.post(ORIGIN + "/shutdown", headers={"Origin": ORIGIN})
                 response.raise_for_status()

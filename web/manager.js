@@ -2996,16 +2996,19 @@ async function refreshServerPort() {
         if (!response.ok) throw new Error("Port status unavailable");
         const data = await response.json();
         const compact = data.compact_available === true;
-        imageOrigin = compact ? "http://127.0.0.1" : "http://127.0.0.1:8000";
+        const nextOrigin = compact ? "http://127.0.0.1" : "http://127.0.0.1:8000";
+        const changed = imageOrigin !== nextOrigin;
+        imageOrigin = nextOrigin;
         setStatus(status, compact ? "이미지 포트 80 · 정상" :
             "80번 포트 사용 불가 · 8000번 사용 중" + (data.compact_error ? " (" + data.compact_error + ")" : ""), compact ? "success" : "warning");
         getInput("tutorial-port-note").hidden = compact;
-        applyImageOrigin();
+        if (changed) applyImageOrigin();
     } catch (error) {
+        const changed = imageOrigin !== "http://127.0.0.1:8000";
         imageOrigin = "http://127.0.0.1:8000";
         setStatus(status, "포트 상태 확인 실패 · 8000번 주소 사용", "warning");
         getInput("tutorial-port-note").hidden = false;
-        applyImageOrigin();
+        if (changed) applyImageOrigin();
     } finally {
         portPollBusy = false;
     }

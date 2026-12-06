@@ -796,7 +796,7 @@ def get_update_status() -> dict[str, Any]:
     response: dict[str, Any] = {"supported": current is not None, "available": False}
     if current is None:
         return response
-    response["current"] = current.commit[:7]
+    response["current"] = current.version or current.commit[:7]
     try:
         update = naify_updater.check_for_update(current)
     except (httpx.HTTPError, ValueError) as exc:
@@ -804,7 +804,7 @@ def get_update_status() -> dict[str, Any]:
 
     if update is not None:
         response.update({
-            "available": True, "latest": update.build.commit[:7], "size": update.size
+            "available": True, "latest": update.build.version or update.build.commit[:7], "size": update.size
         })
 
     return response

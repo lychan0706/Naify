@@ -22,3 +22,12 @@ secrets.json
 
 # IDE 설정
 .vscode/
+
+# 테스트 및 업데이트 사용자 파일
+test_cache/
+*.update
+*.naify-previous.exe
+update.log
+update-helper.log
+startup-error.log
+build-info.json

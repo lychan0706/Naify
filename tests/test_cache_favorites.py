@@ -1,6 +1,7 @@
 """일반 및 테스트 캐시의 즐겨찾기 보호 검증."""
 
 import tempfile
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -28,6 +29,9 @@ class CacheFavoriteTests(unittest.TestCase):
                     naify_cache.save_image_to_cache(second, b"other", test=test)
                     self.assertTrue(naify_cache.set_cache_favorite(first, True, test=test))
                     naify_cache.save_image_to_cache(first, b"replacement", test=test)
+                    directory_path = test_dir if test else normal
+                    os.utime(directory_path / f"{first}.webp", (2, 2))
+                    os.utime(directory_path / f"{second}.webp", (1, 1))
                     status = naify_cache.get_cache_status(test=test)
                     self.assertTrue(next(image for image in status["images"] if image["id"] == first)["favorite"])
                     with self.assertRaises(naify_cache.FavoriteImageError):
@@ -38,6 +42,20 @@ class CacheFavoriteTests(unittest.TestCase):
                     self.assertEqual(naify_cache.clear_cache(test=test), 0)
                     self.assertEqual(naify_cache.clear_cache(test=test, include_favorites=True), 1)
                     self.assertEqual(naify_cache.get_cache_status(test=test)["image_count"], 0)
+
+    def test_newest_survives_capacity_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(naify_cache, "CACHE_DIR", root):
+                old, new = "a" * 64, "b" * 64
+                naify_cache.save_image_to_cache(old, b"favorite")
+                naify_cache.set_cache_favorite(old, True)
+                naify_cache.save_image_to_cache(new, b"new image")
+                os.utime(root / f"{old}.webp", (1, 1))
+                os.utime(root / f"{new}.webp", (2, 2))
+                naify_cache.trim_cache(CacheConfig(max_cache_size=1))
+                self.assertEqual(naify_cache.get_image_from_cache(new), b"new image")
+                self.assertEqual(naify_cache.get_image_from_cache(old), b"favorite")
 
     def test_favorite_api_and_unfavorite(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
