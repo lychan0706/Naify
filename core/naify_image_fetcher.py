@@ -35,6 +35,7 @@ class GenerationRequest:
     char2: str = ""
     char3: str = ""
     force_regeneration: bool = False
+    test_token: str | None = None
 
 
 class ActiveGeneration(TypedDict):
@@ -45,6 +46,7 @@ class ActiveGeneration(TypedDict):
     progress: int
     stage: NotRequired[str]
     preview_revision: NotRequired[int]
+    test_token: NotRequired[str]
 
 
 class QueueSnapshot(TypedDict):
@@ -127,7 +129,8 @@ async def fetch_image(
     char1: str = "",
     char2: str = "",
     char3: str = "",
-    force_regeneration: bool = False
+    force_regeneration: bool = False,
+    test_token: str | None = None
 ) -> bytes:
     """
     캐시 이미지 반환 또는 생성 요청 등록 후 결과 대기.
@@ -142,6 +145,7 @@ async def fetch_image(
         char2: 두 번째 캐릭터 프롬프트.
         char3: 세 번째 캐릭터 프롬프트.
         force_regeneration: 기존 캐시 우회 여부.
+        test_token: 독립 테스트 생성 요청의 화면 식별 토큰.
 
     Returns:
         캐시 또는 NovelAI 생성 결과의 WebP 바이트.
@@ -150,7 +154,7 @@ async def fetch_image(
         HTTPException: Worker 종료 또는 생성 실패에 따른 HTTP 오류.
     """
     image_bytes = None
-    if not force_regeneration:
+    if not force_regeneration and test_token is None:
         image_bytes = await run_in_threadpool(get_image_from_cache, image_id)
 
     if image_bytes is not None:
@@ -166,7 +170,8 @@ async def fetch_image(
         char1=char1,
         char2=char2,
         char3=char3,
-        force_regeneration=force_regeneration
+        force_regeneration=force_regeneration,
+        test_token=test_token
     )
     with worker_admission_lock:
         accepted = not worker_exiting.is_set() and worker_thread.is_alive()
@@ -234,7 +239,8 @@ def process_generation_request(
     config = request.config
 
     # 대기 중 다른 요청이 생성한 동일 이미지의 중복 생성 방지.
-    image_bytes = None if request.force_regeneration else get_image_from_cache(image_id)
+    is_test = request.test_token is not None
+    image_bytes = None if request.force_regeneration or is_test else get_image_from_cache(image_id)
     if image_bytes is not None:
         print_log(image_id, "Cache hit | queued")
         return image_bytes
@@ -246,8 +252,10 @@ def process_generation_request(
             "id": image_id, "started_at": time.time(), "progress": 0,
             "stage": "requesting", "preview_revision": 0
         }
+        if request.test_token is not None:
+            active_generation["test_token"] = request.test_token
 
-    print_log(image_id, "Generating")
+    print_log(image_id, "Generating | test" if is_test else "Generating")
     try:
         image_bytes = generate_image_stream(
             image_id=image_id,
@@ -277,16 +285,19 @@ def process_generation_request(
             raise HTTPException(status_code=502, detail="Invalid NovelAI WebP image") from exc
         except ImageOptimizationError as exc:
             # 정상 원본의 압축 실패 시 일반 생성 결과 보존 및 재생성 캐시 보호.
-            if request.force_regeneration:
+            if request.force_regeneration or is_test:
                 raise HTTPException(status_code=500, detail="Image optimization failed") from exc
 
             print_log(image_id, "Warning | optimization failed | returning original without cache")
             return image_bytes
 
         try:
-            naify_cache.save_image_to_cache(image_id, image_bytes)
+            if is_test:
+                naify_cache.save_image_to_cache(image_id, image_bytes, test=True)
+            else:
+                naify_cache.save_image_to_cache(image_id, image_bytes)
         except OSError as exc:
-            if request.force_regeneration:
+            if request.force_regeneration or is_test:
                 raise storage_http_error(exc) from exc
 
             # 일반 생성의 캐시 저장 실패와 생성 결과 반환의 분리.
@@ -295,7 +306,9 @@ def process_generation_request(
 
         # 성공한 이미지 교체와 후속 용량 정리의 분리.
         try:
-            if trim_current_cache is None:
+            if is_test:
+                naify_cache.trim_cache(config.cache, test=True)
+            elif trim_current_cache is None:
                 naify_cache.trim_cache(config.cache)
             else:
                 trim_current_cache()

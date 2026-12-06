@@ -30,6 +30,9 @@ def run() -> None:
         requests: list[str] = []
         generations: list[str] = []
         deleted: list[str] = []
+        test_images: list[dict] = []
+        test_payloads: list[dict] = []
+        pending_test_routes: list = []
         page.on("pageerror", lambda error: errors.append(str(error)))
 
         page.add_init_script("""
@@ -91,6 +94,26 @@ def run() -> None:
                 route.fulfill(json={"cache_size": sum(image["size"] for image in IMAGES)})
             elif path == "/cache/status":
                 route.fulfill(json={"image_count": len(IMAGES), "cache_size": sum(image["size"] for image in IMAGES), "images": IMAGES})
+            elif path == "/test/generate":
+                body = route.request.post_data_json
+                test_payloads.append(body)
+                pending_test_routes.append(route)
+            elif path == "/test-cache/status":
+                route.fulfill(json={"image_count": len(test_images), "cache_size": sum(image["size"] for image in test_images),
+                                    "max_cache_size": 104857600, "images": test_images})
+            elif path.startswith("/test-cache/image/") and path.endswith("/metadata"):
+                image_id = path.split("/")[-2]
+                image = next(image for image in test_images if image["id"] == image_id)
+                route.fulfill(json={"available": True, "metadata": image["metadata"]})
+            elif path.startswith("/test-cache/image/") and route.request.method == "DELETE":
+                image_id = path.split("/")[-1]
+                test_images[:] = [image for image in test_images if image["id"] != image_id]
+                route.fulfill(json={"deleted": True})
+            elif path == "/test-cache" and route.request.method == "DELETE":
+                test_images.clear()
+                route.fulfill(json={"deleted_count": 1})
+            elif path.startswith("/test-cache/image/"):
+                route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="blue"/></svg>')
             elif path.startswith("/generation/preview/"):
                 route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="green"/></svg>')
             elif path.endswith("/metadata"):
@@ -111,7 +134,7 @@ def run() -> None:
         page.route("http://127.0.0.1:8000/**", route_request)
         page.goto("http://127.0.0.1:8000/")
         expect(page.locator("#dirty-status")).to_have_text("모든 설정 저장됨")
-        expect(page.locator("#update-version")).to_have_text("Naify · aaaaaaa")
+        expect(page.locator("#update-version")).to_have_text("aaaaaaa")
         expect(page.locator("#update-install")).to_be_enabled()
         expect(page.locator("#update-status")).to_contain_text("bbbbbbb")
         expect(page.locator("#save-button")).to_be_disabled()
@@ -165,6 +188,64 @@ def run() -> None:
         expect(tutorial).to_be_hidden()
         page.set_viewport_size({"width": 1280, "height": 900})
         print("PASS: tutorial desktop/mobile, exact clipboard text, fallback selection and dismissal")
+        expect(page.locator("h1")).to_have_text("Naify")
+        expect(page.locator("#log-connection-status")).to_have_text("● 실행 중")
+        expect(page.locator("#overview-cache-limit")).to_have_text("/ 100 MB")
+        page.locator("#tab-test").click()
+        expect(page.locator("#test-steps")).to_have_value(str(CONFIG["generation"]["steps"]))
+        expect(page.locator("#test-generate")).to_be_enabled()
+        page.locator("#test-base_prompt").fill("temporary base")
+        page.locator("#test-prompt-tab-nega").click()
+        page.locator("#test-negative_prompt").fill("temporary UC")
+        page.locator("#test-prompt").fill("snow scene")
+        page.locator("#test-characters summary").click()
+        page.locator("#test-char1").fill("blue hair")
+        page.locator("#test-steps").fill("33")
+        page.locator("#test-generate").click()
+        page.wait_for_function("() => document.querySelector('#test-generate').disabled")
+        for _ in range(20):
+            if pending_test_routes:
+                break
+            page.wait_for_timeout(50)
+        assert len(test_payloads) == 1
+        payload = test_payloads[0]
+        assert payload["prompt_settings"] == {"base_prompt": "temporary base", "negative_prompt": "temporary UC"}
+        assert payload["generation"]["steps"] == 33 and payload["char1"] == "blue hair"
+        page.evaluate("""token => mockStreams[0].emitQueue({active:{id:'f'.repeat(64),test_token:token,
+                       started_at:Date.now()/1000,progress:64,preview_revision:7},waiting:[],count:0,cache_revision:0})""", payload["token"])
+        expect(page.locator("#test-progress")).to_have_attribute("aria-valuenow", "64")
+        expect(page.locator("#test-result-image")).to_be_visible()
+        page.locator("#tab-cache").click()
+        expect(page.locator(".live-generation-card")).to_have_count(0)
+        page.locator("#tab-test").click()
+        image_id = "f"*64
+        test_images.append({"id": image_id, "size": 2048, "modified_at": 1, "metadata": payload})
+        pending_test_routes.pop().fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="blue"/></svg>')
+        page.evaluate("mockStreams[0].emitQueue({active:null,waiting:[],count:0,cache_revision:1})")
+        expect(page.locator("#test-generation-status")).to_contain_text("테스트 생성 완료")
+        expect(page.locator("#test-cache-gallery figure")).to_have_count(1)
+        page.locator("#test-steps").fill("15")
+        page.locator("#test-cache-gallery [data-test-action=restore]").click()
+        expect(page.locator("#test-steps")).to_have_value("33")
+        expect(page.locator("#test-prompt")).to_have_value("snow scene")
+        expect(page.locator("#test-negative_prompt")).to_have_value("temporary UC")
+        assert len(test_payloads) == 1
+        page.locator("#tab-settings").click()
+        expect(page.locator("#steps")).to_have_value(str(CONFIG["generation"]["steps"]))
+        expect(page.locator("#base_prompt")).to_have_value(CONFIG["prompt"]["base_prompt"])
+        expect(page.locator(".save-actions")).to_be_hidden()
+        page.locator("#tab-test").click()
+        expect(page.locator("#test-steps")).to_have_value("33")
+        page.set_viewport_size({"width": 320, "height": 720})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("#test-cache-gallery .test-thumbnail-open").click()
+        expect(page.locator("#test-image-dialog")).to_be_visible()
+        page.locator("#test-image-delete").click()
+        expect(page.locator("#test-image-dialog")).to_be_hidden()
+        expect(page.locator("#test-cache-gallery figure")).to_have_count(0)
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.locator("#tab-settings").click()
+        print("PASS: test generation payload, preview, isolation, settings restore, deletion and mobile layout")
         assert page.locator("#preset-select option").evaluate_all("els => els.map(el => el.value)") == ["가나다", "나무", "alpha", "default", "other", "zeta"]
         expect(page.locator("#preset-select")).to_have_value("default")
         print("PASS: alphabetical preset sorting and selection")
