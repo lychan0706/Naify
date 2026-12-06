@@ -187,21 +187,76 @@ function initializeDialogDismissal() {
     });
 }
 
-/** 튜토리얼 모달 및 원문 프롬프트 복사 이벤트 연결. */
+/** 카드형 튜토리얼의 페이지 이동 및 원문 프롬프트 복사 이벤트 연결. */
 function initializeTutorial() {
     const dialog = getInput("tutorial-dialog");
+    const pages = Array.from(dialog.querySelectorAll("[data-tutorial-page]"));
+    const dots = Array.from(dialog.querySelectorAll("[data-tutorial-index]"));
+    const scroller = getInput("tutorial-pages");
     const status = getInput("tutorial-copy-status");
     const prompt = getInput("tutorial-prompt");
+    const next = getInput("tutorial-next");
+    const prev = getInput("tutorial-prev");
+    const done = getInput("tutorial-done");
+    const nextLabels = ["Naify 알아보기", "내 취향대로 꾸미기", "크랙과 연결하기", "더 알아보기"];
+    let page = 0;
+    let touchStart = null;
+    const showPage = (index, animate = true) => {
+        const target = Math.max(0, Math.min(pages.length - 1, index));
+        const direction = target - page;
+        page = target;
+        pages.forEach((card, i) => {
+            card.hidden = i !== page;
+            card.removeAttribute("data-slide");
+            if (i === page && animate && direction !== 0) card.dataset.slide = direction > 0 ? "next" : "previous";
+        });
+        dots.forEach((dot, i) => {
+            if (i === page) dot.setAttribute("aria-current", "step");
+            else dot.removeAttribute("aria-current");
+        });
+        getInput("tutorial-counter").textContent = (page + 1) + " / " + pages.length;
+        prev.disabled = page === 0;
+        next.hidden = page === pages.length - 1;
+        done.hidden = page !== pages.length - 1;
+        if (!next.hidden) next.textContent = nextLabels[page];
+        scroller.scrollTop = 0;
+    };
     getInput("tutorial-open").addEventListener("click", () => {
         if (dialog.open) return;
         showTemporaryStatus(status, "");
         getInput("tutorial-prompt-details").open = false;
+        showPage(0, false);
         dialog.showModal();
-        dialog.scrollTop = 0;
+        scroller.scrollTop = 0;
     });
-    for (const id of ["tutorial-close", "tutorial-done"]) {
+    for (const id of ["tutorial-close", "tutorial-done", "tutorial-skip"]) {
         getInput(id).addEventListener("click", () => dialog.close());
     }
+    prev.addEventListener("click", () => showPage(page - 1));
+    next.addEventListener("click", () => showPage(page + 1));
+    dots.forEach((dot, index) => dot.addEventListener("click", () => showPage(index)));
+    dialog.addEventListener("keydown", event => {
+        if (event.target.closest("textarea, input, select, [contenteditable]")) return;
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            showPage(page + (event.key === "ArrowRight" ? 1 : -1));
+        }
+    });
+    scroller.addEventListener("touchstart", event => {
+        if (event.touches.length !== 1 || event.target.closest("button, textarea, details")) {
+            touchStart = null;
+            return;
+        }
+        touchStart = {x: event.touches[0].clientX, y: event.touches[0].clientY};
+    }, {passive: true});
+    scroller.addEventListener("touchcancel", () => { touchStart = null; }, {passive: true});
+    scroller.addEventListener("touchend", event => {
+        if (!touchStart || !event.changedTouches.length) return;
+        const dx = event.changedTouches[0].clientX - touchStart.x;
+        const dy = event.changedTouches[0].clientY - touchStart.y;
+        touchStart = null;
+        if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.5) showPage(page + (dx < 0 ? 1 : -1));
+    }, {passive: true});
     getInput("tutorial-copy").addEventListener("click", async () => {
         try {
             await navigator.clipboard.writeText(prompt.value);
@@ -240,9 +295,9 @@ function setDashboardCollapsed(collapsed) {
     button.title = label;
 }
 
-/** 화면 크기별 초기 접기 상태 및 브라우저 내 사용자 선택 보존. */
+/** 기본 펼침 상태 및 브라우저 내 사용자 선택 보존. */
 function initializeDashboard() {
-    let collapsed = window.matchMedia("(max-width: 900px), (max-height: 520px)").matches;
+    let collapsed = false;
     try {
         const saved = localStorage.getItem(DASHBOARD_COLLAPSED_KEY);
         if (saved === "true" || saved === "false") collapsed = saved === "true";

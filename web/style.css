@@ -245,23 +245,74 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 #dashboard-toggle svg { transition: transform var(--motion-normal); }
 #dashboard-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .cache-policy-hint { margin: 12px 0 0; }
-.tutorial-dialog { max-width: 640px; }
-.tutorial-dialog .image-dialog-heading h2 { min-width: 0; }
-.tutorial-intro, .tutorial-steps p { color: var(--text-secondary); margin: 6px 0 0; }
-.tutorial-section { border-top: 1px solid var(--border-color); margin-top: 16px; padding-top: 14px; }
-.tutorial-section h3 { color: var(--accent-primary); font-size: 15px; margin: 0 0 12px; }
-.tutorial-steps { list-style: none; counter-reset: tutorial-step; margin: 0; padding: 0; display: grid; gap: 14px; }
-.tutorial-steps > li { position: relative; padding-left: 38px; counter-increment: tutorial-step; }
-.tutorial-steps > li::before { content: counter(tutorial-step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; background: var(--bg-button); color: var(--accent-primary); border-radius: 50%; font-weight: 600; }
-.tutorial-steps p, .tutorial-section ul { font-size: 13px; line-height: 1.65; }
-.tutorial-section ul { padding-left: 20px; margin: 0; display: grid; gap: 6px; }
-.tutorial-notes h3 { color: var(--color-warning); }
-#tutorial-copy { margin-top: 10px; }
+.tutorial-dialog { width: min(94vw, 760px); max-width: 760px; height: min(88dvh, 790px); max-height: 92dvh; overflow: hidden; padding: clamp(12px, 3vw, 24px); }
+.tutorial-dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+.tutorial-header { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; }
+.tutorial-brand { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; }
+.tutorial-brand h2 { font-size: 23px; color: var(--accent-primary); margin: 0; }
+.tutorial-brand span, #tutorial-counter { font-size: 12px; color: var(--text-secondary); }
+.tutorial-pages { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y pinch-zoom; padding: 4px; }
+.tutorial-page { display: grid; align-content: start; gap: 14px; }
+.tutorial-page[data-slide="next"] { animation: panel-slide-next var(--motion-slide) var(--motion-ease); }
+.tutorial-page[data-slide="previous"] { animation: panel-slide-previous var(--motion-slide) var(--motion-ease); }
+.tutorial-page h3 { font-size: clamp(24px,4vw,36px); line-height: 1.2; text-align: center; color: var(--accent-primary); margin: 8px 0 0; letter-spacing: -.035em; }
+.tutorial-page p { margin: 0; line-height: 1.55; }
+.tutorial-lead { color: var(--text-secondary); text-align: center; font-size: 14px; }
+.tutorial-hero { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.15fr); align-items: center; gap: 24px; }
+.tutorial-hero-copy { display: grid; gap: 16px; }
+.tutorial-hero-copy h3 { font-size: clamp(30px, 5vw, 46px); text-align: left; }
+.tutorial-kicker { color: var(--accent-secondary); font-size: 13px; }
+.tutorial-hero-copy p { color: var(--text-secondary); }
+.tutorial-screenshot { display: block; width: 100%; height: auto; max-height: 60dvh; object-fit: contain; border-radius: 10px; margin-inline: auto; }
+.tutorial-profile { max-width: 380px; max-height: 42dvh; }
+.tutorial-flow { display: grid; gap: 4px; max-width: 480px; width: 100%; margin-inline: auto; }
+.tutorial-flow-inputs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.tutorial-flow-node { display: grid; gap: 3px; justify-items: center; padding: 9px; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; text-align: center; }
+.tutorial-flow-node small { color: var(--text-secondary); font-size: 12px; }
+.tutorial-flow-node code { color: var(--accent-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.tutorial-flow-naify { border-color: var(--accent-primary); }
+.tutorial-flow-naify strong { color: var(--accent-primary); }
+.tutorial-flow-join { width: 100%; height: 24px; color: var(--accent-primary); }
+.tutorial-flow-arrow { text-align: center; color: var(--text-secondary); line-height: 1; font-size: 16px; }
+.tutorial-result, .tutorial-style-grid figure { margin: 0; display: grid; gap: 7px; text-align: center; }
+.tutorial-result img { display: block; width: 100%; max-height: 26dvh; object-fit: contain; border-radius: 8px; }
+.tutorial-result figcaption, .tutorial-style-grid figcaption { font-size: 13px; color: var(--text-secondary); }
+.tutorial-style-grid, .tutorial-feature-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.tutorial-style-grid img { width: 100%; height: auto; max-height: 39dvh; object-fit: contain; border-radius: 10px; background: var(--bg-input); }
+.tutorial-setup { display: grid; gap: 8px; }
+.tutorial-setup > div { display: grid; gap: 4px; background: var(--bg-input); border-radius: 8px; padding: 12px; }
+.tutorial-setup small { color: var(--text-secondary); font-size: 12px; }
+.tutorial-note { border-left: 3px solid currentColor; border-radius: 6px; padding: 9px 12px; background: var(--bg-input); font-size: 13px; }
+.tutorial-tip { color: var(--color-success); }
+.tutorial-warning { color: var(--color-warning); }
+.tutorial-note strong { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.tutorial-note svg { width: 16px; height: 16px; }
+.tutorial-note p { color: var(--text-primary); }
+.tutorial-feature { display: grid; align-content: start; justify-items: center; text-align: center; gap: 9px; border: 1px solid var(--border-color); background: var(--bg-input); border-radius: 10px; padding: 20px 10px; }
+.tutorial-feature svg { width: 36px; height: 36px; color: var(--accent-primary); }
+.tutorial-feature p { font-size: 13px; color: var(--text-secondary); }
+#tutorial-copy { width: 100%; }
 #tutorial-copy-status:empty { display: none; }
-.tutorial-prompt-details { margin-top: 8px; }
-.tutorial-prompt-details summary { color: var(--text-secondary); cursor: pointer; font-size: 12px; }
-#tutorial-prompt { display: block; width: 100%; margin-top: 8px; min-height: 100px; resize: vertical; font: 12px/1.6 Consolas,"D2Coding",monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
-#tutorial-done { width: 100%; }
+.tutorial-prompt-details summary { color: var(--text-secondary); cursor: pointer; font-size: 12px; text-align: center; }
+#tutorial-prompt { display: block; width: 100%; margin-top: 8px; min-height: 100px; resize: vertical; overflow-y: auto; font: 12px/1.6 Consolas,"D2Coding",monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tutorial-footer { flex: 0 0 auto; display: grid; gap: 6px; }
+.tutorial-dots { display: flex; align-items: center; justify-content: center; gap: 3px; }
+.tutorial-dots button { display: grid; place-items: center; width: 28px; min-height: 26px; padding: 0; border: 0; background: transparent; }
+.tutorial-dots button::after { content: ""; display: block; width: 7px; height: 7px; border-radius: 10px; background: var(--text-secondary); transition: width var(--motion-normal); }
+.tutorial-dots button[aria-current="step"]::after { width: 24px; background: var(--accent-primary); }
+.tutorial-navigation { display: flex; gap: 8px; }
+#tutorial-next, #tutorial-done { flex: 1; background: var(--accent-primary); color: var(--bg-input); border-color: var(--accent-primary); font-weight: 600; }
+#tutorial-next:hover, #tutorial-done:hover { filter: brightness(1.08); }
+.tutorial-skip { align-self: center; justify-self: center; min-height: 26px; padding: 2px 12px; background: transparent; color: var(--text-secondary); border: 0; font-size: 12px; }
+@media (max-width: 600px) {
+    .tutorial-dialog { width: 94vw; height: 91dvh; padding: 12px; }
+    .tutorial-hero { grid-template-columns: 1fr; gap: 12px; }
+    .tutorial-hero-copy { text-align: center; gap: 8px; }
+    .tutorial-hero-copy h3 { text-align: center; font-size: 30px; }
+    .tutorial-hero .tutorial-screenshot { max-height: none; }
+    .tutorial-feature { padding: 14px 8px; }
+    .tutorial-style-grid { gap: 8px; }
+}
 .image-dialog::backdrop, .action-dialog::backdrop, .tutorial-dialog::backdrop { background: rgb(0 0 0 / 72%); }
 .image-dialog-heading, .image-dialog-path-row, .image-dialog-footer, .image-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .image-dialog-heading h2 { margin: 0; }
