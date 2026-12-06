@@ -72,6 +72,39 @@ class UpdateTests(unittest.TestCase):
             progress = updater.get_update_progress()
             self.assertEqual(progress, {"stage": "verifying", "received": len(EXE), "total": len(EXE)})
 
+    def test_slow_download_has_no_total_time_limit(self) -> None:
+        update = updater.select_update([release()], CURRENT)
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "Naify.exe"
+            target.write_bytes(b"original")
+            response = MagicMock()
+
+            def chunks():
+                yield EXE[:64]
+                yield EXE[64:]
+
+            response.iter_bytes.return_value = chunks()
+            with patch.object(updater.httpx, "stream") as stream, \
+                    patch.object(updater.time, "monotonic", side_effect=[0, 181, 600, 601]):
+                stream.return_value.__enter__.return_value = response
+                plan = updater.download_update(update, target)
+                self.assertEqual(stream.call_args.kwargs["timeout"].read, 60.0)
+            self.assertEqual(plan.staged.read_bytes(), EXE)
+            self.assertEqual(target.read_bytes(), b"original")
+
+    def test_oversized_download_rejected(self) -> None:
+        update = updater.select_update([release()], CURRENT)
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "Naify.exe"
+            target.write_bytes(b"original")
+            response = MagicMock()
+            response.iter_bytes.return_value = iter([EXE + b"x"])
+            with patch.object(updater.httpx, "stream") as stream:
+                stream.return_value.__enter__.return_value = response
+                with self.assertRaisesRegex(ValueError, "exceeds expected size"):
+                    updater.download_update(update, target)
+            self.assertEqual(list(Path(directory).iterdir()), [target])
+
     def test_corrupt_download_removed(self) -> None:
         update = updater.select_update([release()], CURRENT)
         with tempfile.TemporaryDirectory() as directory:

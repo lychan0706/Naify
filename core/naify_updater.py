@@ -190,7 +190,6 @@ def download_update(update: UpdateInfo, target: Path) -> UpdatePlan:
     staged = Path(name)
     digest = hashlib.sha256()
     count = 0
-    deadline = time.monotonic() + 180
     plan = None
     set_update_progress("downloading", 0, update.size)
     log_update(f"Downloading {update.build.commit[:7]} | {update.size} bytes")
@@ -198,13 +197,13 @@ def download_update(update: UpdateInfo, target: Path) -> UpdatePlan:
         with os.fdopen(descriptor, "wb") as output:
             with httpx.stream(
                 "GET", update.url, follow_redirects=True,
-                timeout=httpx.Timeout(30.0, connect=10.0)
+                timeout=httpx.Timeout(60.0, connect=10.0)
             ) as response:
                 response.raise_for_status()
                 for chunk in response.iter_bytes(chunk_size=64 * 1024):
                     count += len(chunk)
-                    if count > update.size or time.monotonic() > deadline:
-                        raise ValueError("Update size or time limit exceeded")
+                    if count > update.size:
+                        raise ValueError("Update size exceeds expected size")
                     digest.update(chunk)
                     output.write(chunk)
                     set_update_progress("downloading", count, update.size)
@@ -228,6 +227,9 @@ def download_update(update: UpdateInfo, target: Path) -> UpdatePlan:
 
         plan = UpdatePlan(target, staged, update.sha256)
         log_update("Size, SHA-256 and PE header verified")
+    except (httpx.HTTPError, OSError, ValueError):
+        log_update(f"Download interrupted | {count}/{update.size} bytes received")
+        raise
     finally:
         if plan is None:
             set_update_progress("failed")
