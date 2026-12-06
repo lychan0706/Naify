@@ -97,6 +97,24 @@ def run() -> None:
         page.goto("http://127.0.0.1:8000/")
         expect(page.locator("#dirty-status")).to_have_text("모든 설정 저장됨")
         expect(page.locator("#save-button")).to_be_disabled()
+        assert page.locator(".settings-grid > section").first.locator("#prompt-fields").count() == 1
+        expect(page.locator("#prompt-toggle")).to_be_hidden()
+        expect(page.locator("#generation-toggle")).to_be_hidden()
+        expect(page.locator("#width")).to_have_value("1216")
+        expect(page.locator("#height")).to_have_value("832")
+        page.locator("#swap-resolution").click()
+        expect(page.locator("#width")).to_have_value("832")
+        expect(page.locator("#height")).to_have_value("1216")
+        expect(page.locator("#dirty-status")).to_contain_text("2개")
+        page.locator("#save-button").click()
+        expect(page.locator("#dirty-status")).to_have_text("모든 설정 저장됨")
+        expect(page.locator("#width")).to_have_value("832")
+        page.locator("#swap-resolution").click()
+        expect(page.locator("#width")).to_have_value("1216")
+        expect(page.locator("#height")).to_have_value("832")
+        page.locator("#save-button").click()
+        expect(page.locator("#dirty-status")).to_have_text("모든 설정 저장됨")
+        print("PASS: desktop prompt order, resolution swap, save")
         page.locator("#steps").fill("31")
         expect(page.locator("#dirty-status")).to_contain_text("1개")
         expect(page.locator("#save-button")).to_be_enabled()
@@ -114,6 +132,14 @@ def run() -> None:
         page.locator("#tab-cache").click()
         expect(page.locator("#panel-settings")).to_be_hidden()
         expect(page.locator("#max_cache_size")).to_be_visible()
+        assert page.locator("#cache-gallery-panel").evaluate("el => el.tagName") == "SECTION"
+        assert page.locator("#cache-gallery-panel summary").count() == 0
+        assert page.locator(".cache-settings-panel fieldset").count() == 0
+        assert page.evaluate("""() => {
+            const a=getComputedStyle(document.querySelector(".cache-settings-panel"));
+            const b=getComputedStyle(document.querySelector(".cache-gallery-panel"));
+            return ["backgroundColor","padding","borderRadius","borderColor"].every(key=>a[key]===b[key]);
+        }""")
         expect(page.locator("#cache-gallery figure")).to_have_count(2)
         assert page.evaluate("cacheRequestsAfterPaint.length > 0 && cacheRequestsAfterPaint.every(Boolean)")
         expect(page.locator("#cache-gallery figcaption")).to_have_count(0)
@@ -191,7 +217,36 @@ def run() -> None:
         page.set_viewport_size({"width": 390, "height": 844})
         page.locator("#tab-settings").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(page.locator("#prompt-toggle")).to_be_visible()
+        expect(page.locator("#generation-toggle")).to_be_visible()
+        page.locator("#base_prompt").fill("temporary prompt")
+        page.locator("#prompt-toggle").click()
+        expect(page.locator("#prompt-fields")).to_be_hidden()
+        expect(page.locator("#generation-fields")).to_be_visible()
+        page.locator("#generation-toggle").click()
+        expect(page.locator("#generation-fields")).to_be_hidden()
+        page.locator("#prompt-toggle").click()
+        expect(page.locator("#base_prompt")).to_have_value("temporary prompt")
+        expect(page.locator("#generation-fields")).to_be_hidden()
+        page.set_viewport_size({"width": 844, "height": 390})
+        expect(page.locator("#generation-fields")).to_be_visible()
+        expect(page.locator("#generation-toggle")).to_be_hidden()
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(page.locator("#generation-fields")).to_be_hidden()
+        page.locator("#generation-toggle").click()
+        expect(page.locator("#generation-fields")).to_be_visible()
+        page.locator("#revert-settings").click()
+        expect(page.locator("#dirty-status")).to_have_text("모든 설정 저장됨")
+        page.set_viewport_size({"width": 320, "height": 720})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width": 390, "height": 844})
+        print("PASS: independent portrait collapse, input retention, orientation and 320px layout")
         page.locator("#tab-cache").click()
+        assert page.evaluate("""() => {
+            const a=getComputedStyle(document.querySelector(".cache-settings-panel"));
+            const b=getComputedStyle(document.querySelector(".cache-gallery-panel"));
+            return a.padding===b.padding && a.borderRadius===b.borderRadius;
+        }""")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert page.locator("#cache-gallery").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 4
         expect(slider).to_be_visible()
