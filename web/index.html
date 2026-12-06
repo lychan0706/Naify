@@ -4,7 +4,7 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
         <title>Naify</title>
-        <link rel="stylesheet" href="/static/style.css?v=tutorial-cards-1">
+        <link rel="stylesheet" href="/static/style.css?v=tutorial-cards-2">
     </head>
     <body>
         <header class="page-header">
@@ -464,7 +464,10 @@
                 </section>
                 <section class="tutorial-page" data-tutorial-page aria-labelledby="tutorial-page-4" hidden>
                     <h3 id="tutorial-page-4">복사하고, 붙여넣고,<br>즐기세요!</h3>
-                    <img class="tutorial-screenshot tutorial-profile" src="/static/tutorial/profile.webp" alt="크랙 대화 프로필에 Naify 프롬프트를 적용하는 예시" loading="lazy">
+                    <div class="tutorial-application-grid">
+                        <figure><a href="/static/tutorial/profile.webp" target="_blank" rel="noopener" aria-label="대화 프로필 예시 확대"><img src="/static/tutorial/profile.webp" alt="크랙 대화 프로필 정보란에 프롬프트를 적용한 화면" loading="lazy"></a><figcaption>대화 프로필</figcaption></figure>
+                        <figure><a href="/static/tutorial/user-note.webp" target="_blank" rel="noopener" aria-label="유저노트 예시 확대"><img src="/static/tutorial/user-note.webp" alt="크랙 유저노트에 프롬프트를 적용한 화면" loading="lazy"></a><figcaption>유저노트</figcaption></figure>
+                    </div>
                     <p class="tutorial-lead">아래 프롬프트를 크랙의 대화 프로필 또는 유저노트에 붙여넣으세요.</p>
                     <button type="button" id="tutorial-copy"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2h3"/></svg> 전용 프롬프트 복사</button>
                     <p id="tutorial-copy-status" role="status" aria-live="polite"></p>
@@ -533,6 +536,6 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
             <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
             <button type="button" id="save-button" disabled>설정 저장</button>
         </div>
-        <script src="/static/manager.js?v=tutorial-cards-1" defer></script>
+        <script src="/static/manager.js?v=tutorial-cards-2" defer></script>
     </body>
 </html>

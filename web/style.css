@@ -264,7 +264,15 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .tutorial-kicker { color: var(--accent-secondary); font-size: 13px; }
 .tutorial-hero-copy p { color: var(--text-secondary); }
 .tutorial-screenshot { display: block; width: 100%; height: auto; max-height: 60dvh; object-fit: contain; border-radius: 10px; margin-inline: auto; }
-.tutorial-profile { max-width: 380px; max-height: 42dvh; }
+.tutorial-application-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: 12px; width: 100%; max-width: 580px; margin-inline: auto; }
+.tutorial-application-grid figure { margin: 0; min-width: 0; display: grid; gap: 7px; text-align: center; }
+.tutorial-application-grid a { display: block; cursor: zoom-in; border-radius: 10px; }
+.tutorial-application-grid img { display: block; width: 100%; height: 42dvh; object-fit: contain; border-radius: 10px; background: #0c0c0c; }
+.tutorial-application-grid figcaption { font-size: 13px; color: var(--text-secondary); }
+@media (max-width: 600px) {
+    .tutorial-application-grid { gap: 8px; }
+    .tutorial-application-grid img { height: auto; max-height: 42dvh; }
+}
 .tutorial-flow { display: grid; gap: 4px; max-width: 480px; width: 100%; margin-inline: auto; }
 .tutorial-flow-inputs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 .tutorial-flow-node { display: grid; gap: 3px; justify-items: center; padding: 9px; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; text-align: center; }
