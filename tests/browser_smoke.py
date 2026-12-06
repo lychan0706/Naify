@@ -19,13 +19,15 @@ def run() -> None:
     with tempfile.TemporaryDirectory(prefix="naify-browser-") as directory:
         env = os.environ.copy()
         env.update(LOCALAPPDATA=directory, BROWSER="false")
-        # 실제 80번 충돌을 만들어 8000번 대체 및 복구 검증.
+        # CI에서 제한된 80번 대신 임시 포트로 동일한 리스너 충돌 및 복구 검증.
         blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             blocker.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        blocker.bind(("127.0.0.1", 80))
+        blocker.bind(("127.0.0.1", 0))
         blocker.listen()
-        server = subprocess.Popen([sys.executable, "main.py"], cwd=ROOT, env=env)
+        compact_port = blocker.getsockname()[1]
+        code = "import sys; from core import naify_server; naify_server.COMPACT_PORT = int(sys.argv[1]); import main; main.run()"
+        server = subprocess.Popen([sys.executable, "-c", code, str(compact_port)], cwd=ROOT, env=env)
         try:
             with httpx.Client(trust_env=False) as client:
                 deadline = time.monotonic() + 45
@@ -72,7 +74,7 @@ def run() -> None:
                         time.sleep(0.25)
                     else:
                         raise AssertionError("Port 80 did not recover")
-                    assert client.get("http://127.0.0.1/", follow_redirects=False).status_code == 307
+                    assert client.get(f"http://127.0.0.1:{compact_port}/", follow_redirects=False).status_code == 307
                     expect(page.locator("#overview-port-status")).to_contain_text("정상")
                     page.locator("#tutorial-open").click()
                     page.locator('[data-tutorial-index="3"]').click()

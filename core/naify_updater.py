@@ -197,14 +197,19 @@ def select_update(releases: Any, current: BuildInfo) -> UpdateInfo | None:
 
 def check_for_update(current: BuildInfo) -> UpdateInfo | None:
     """고정 저장소의 공개 개발 릴리스 조회."""
-    response = httpx.get(
-        RELEASES_URL,
-        params={"per_page": 30},
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "Naify-Updater"},
-        timeout=10.0
-    )
-    response.raise_for_status()
-    update = select_update(response.json(), current)
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Naify-Updater"}
+    if current.channel == "stable":
+        # 개발 사전 릴리스가 목록을 채워도 최신 정식 릴리스 조회 가능.
+        response = httpx.get(RELEASES_URL + "/latest", headers=headers, timeout=10.0)
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        releases = [response.json()]
+    else:
+        response = httpx.get(RELEASES_URL, params={"per_page": 30}, headers=headers, timeout=10.0)
+        response.raise_for_status()
+        releases = response.json()
+    update = select_update(releases, current)
 
     return update
 
