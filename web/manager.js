@@ -36,7 +36,89 @@ async function getResponseError(response) {
     return message;
 }
 
-// 02. 프리셋 관리.
+// 02. 대시보드 및 프리셋 관리.
+const TAB_NAMES = ["settings", "cache", "logs"];
+let currentTab = "settings";
+
+/** Manager 연결을 유지하는 화면 내부 탭 전환. */
+function selectTab(name, focus = false) {
+    currentTab = name;
+    for (const tab of TAB_NAMES) {
+        const selected = tab === name;
+        const button = getInput("tab-" + tab);
+        button.setAttribute("aria-selected", String(selected));
+        button.tabIndex = selected ? 0 : -1;
+        getInput("panel-" + tab).hidden = !selected;
+        if (selected && focus) button.focus();
+    }
+    if (name === "cache") {
+        renderVisibleCache();
+        loadCacheGallery();
+    }
+    if (name === "logs" && getInput("log-autoscroll").checked) {
+        const output = getInput("server-log-output");
+        output.scrollTop = output.scrollHeight;
+    }
+}
+
+/** 탭 키보드 탐색 및 클릭 이벤트 연결. */
+function initializeTabs() {
+    for (const name of TAB_NAMES) {
+        const button = getInput("tab-" + name);
+        button.addEventListener("click", () => selectTab(name));
+        button.addEventListener("keydown", event => {
+            let index = TAB_NAMES.indexOf(name);
+            if (event.key === "ArrowRight") index = (index + 1) % TAB_NAMES.length;
+            else if (event.key === "ArrowLeft") index = (index + TAB_NAMES.length - 1) % TAB_NAMES.length;
+            else if (event.key === "Home") index = 0;
+            else if (event.key === "End") index = TAB_NAMES.length - 1;
+            else return;
+            event.preventDefault();
+            selectTab(TAB_NAMES[index], true);
+        });
+    }
+}
+
+const SETTING_IDS = [
+    "model", "width", "height", "steps", "prompt_guidance", "sampler",
+    "prompt_guidance_rescale", "noise_schedule", "base_prompt",
+    "negative_prompt", "max_cache_size", "webp_quality"
+];
+let savedFields = null;
+let savedCacheLimit = null;
+let savedDimension = "height";
+
+/** 서버에서 불러온 설정과 현재 입력값의 변경 개수 비교. */
+function countChangedFields() {
+    const count = savedFields === null ? 0 : SETTING_IDS.filter(
+        id => getInput(id).value !== savedFields[id]
+    ).length;
+
+    return count;
+}
+
+/** 서버 상태와 변경 개수를 반영한 저장 버튼 및 안내 표시. */
+function syncDirtyState() {
+    const count = countChangedFields();
+    const available = settingsReady && !settingsBusy;
+    getInput("save-button").disabled = !available || count === 0;
+    getInput("revert-settings").disabled = !available || count === 0;
+    getInput("reload-settings").hidden = settingsReady || settingsBusy;
+    getInput("dirty-status").textContent = settingsBusy ? "설정 동기화 중..."
+        : !settingsReady ? "설정 동기화 필요"
+        : count ? `저장되지 않은 변경 사항 ${count}개` : "모든 설정 저장됨";
+    getInput("save-button").closest(".save-actions").classList.toggle("dirty", count > 0);
+}
+
+/** 저장된 입력값 복원 및 변경 상태 초기화. */
+function revertSettings() {
+    if (!settingsReady || settingsBusy || savedFields === null) return;
+    for (const id of SETTING_IDS) getInput(id).value = savedFields[id];
+    lastEditedDimension = savedDimension;
+    syncDirtyState();
+    getInput("save-status").textContent = "";
+}
+
 let activePreset = null;
 let presetCount = 0;
 let settingsBusy = false;
@@ -49,8 +131,9 @@ function setSettingsBusy(busy) {
     for (const id of ["preset-select", "preset-create", "preset-rename"]) {
         getInput(id).disabled = busy || !presetsReady;
     }
-    getInput("save-button").disabled = busy || !settingsReady;
     getInput("preset-delete").disabled = busy || !presetsReady || presetCount <= 1;
+    for (const id of SETTING_IDS) getInput(id).disabled = busy || !settingsReady;
+    syncDirtyState();
 }
 
 /** 활성 프리셋 및 전체 목록 조회. */
@@ -90,12 +173,17 @@ async function presetRequest(url, method, body = null) {
 
 /** 프리셋 생성, 전환, 이름 변경 및 삭제. */
 async function managePreset(action) {
-    if (settingsBusy) return;
+    if (settingsBusy || !presetsReady) return;
+    const select = getInput("preset-select");
+    if (countChangedFields() && !confirm("저장되지 않은 설정이 있습니다. 변경 사항을 버리고 진행할까요?")) {
+        select.value = activePreset;
+        return;
+    }
     setSettingsBusy(true);
     const status = getInput("preset-status");
-    const select = getInput("preset-select");
     let committed = false;
     try {
+        if (action === "activate" && select.value === activePreset) return;
         if (action === "activate") {
             await presetRequest(`/presets/${encodeURIComponent(select.value)}/activate`, "POST");
         } else if (action === "create") {
@@ -154,6 +242,15 @@ async function loadConfig() {
         );
         if (!valid) throw new Error("잘못된 설정 응답");
 
+        // 기존 프리셋의 사용자 정의 선택값 보존.
+        for (const id of ["model", "sampler", "noise_schedule"]) {
+            const select = getInput(id);
+            const value = config.generation[id];
+            if (!Array.from(select.options).some(option => option.value === value)) {
+                select.add(new Option(value, value));
+            }
+        }
+
         // 이미지 생성 옵션 반영.
         getInput("model").value = config.generation.model;
         getInput("width").value = config.generation.width;
@@ -169,6 +266,10 @@ async function loadConfig() {
         getInput("negative_prompt").value = config.prompt.negative_prompt;
         getInput("max_cache_size").value = config.cache.max_cache_size / (1024 * 1024);
         getInput("webp_quality").value = config.cache.webp_quality;
+        savedFields = Object.fromEntries(SETTING_IDS.map(id => [id, getInput(id).value]));
+        savedCacheLimit = config.cache.max_cache_size;
+        savedDimension = lastEditedDimension;
+        updateCacheMeter();
         loaded = true;
         statusElement.textContent = "";
     } catch (error) {
@@ -231,7 +332,7 @@ function collectConfig() {
 
 /** 현재 설정 저장 및 서버 보정값 반영. */
 async function saveConfig() {
-    if (settingsBusy || !settingsReady) return;
+    if (settingsBusy || !settingsReady || countChangedFields() === 0) return;
     setSettingsBusy(true);
     const statusElement = getInput("save-status");
 
@@ -343,7 +444,74 @@ async function saveApiKey() {
 
 // 05. 캐시 갤러리.
 let cacheGalleryVersion = 0;
+let cacheImages = [];
+let cacheSize = null;
+let galleryRenderKey = null;
 const regeneratedImageVersions = new Map();
+
+/** 저장된 캐시 용량 정책 기준 사용량 표시. */
+function updateCacheMeter() {
+    const meter = getInput("cache-meter");
+    const label = getInput("cache-meter-label");
+    const usage = cacheSize === null ? null : cacheSize / (1024 * 1024);
+    const limit = savedCacheLimit === null ? null : savedCacheLimit / (1024 * 1024);
+    const ratio = usage === null || limit === null || limit <= 0 ? 0 : usage / limit * 100;
+    getInput("overview-cache").textContent = usage === null ? "—" : usage.toFixed(1) + " MB";
+    getInput("cache-meter-fill").style.width = Math.min(100, ratio) + "%";
+    meter.setAttribute("aria-valuenow", String(Math.min(100, Math.round(ratio))));
+    meter.classList.toggle("over-limit", ratio > 100);
+    label.textContent = usage === null || limit === null ? "저장된 용량 확인 중..."
+        : `${usage.toFixed(2)} / ${limit.toFixed(2)} MB · ${ratio.toFixed(1)}%`;
+}
+
+/** 선택한 기준의 캐시 이미지 정렬. */
+function sortedCacheImages() {
+    const sort = getInput("cache-sort").value;
+    const images = [...cacheImages].sort((a, b) => {
+        if (sort === "oldest") return a.modified_at - b.modified_at;
+        if (sort === "size") return b.size - a.size || b.modified_at - a.modified_at;
+        return b.modified_at - a.modified_at;
+    });
+
+    return images;
+}
+
+/** 갤러리 표시 상태 및 파일 변경 기반 썸네일 렌더링. */
+function renderVisibleCache() {
+    if (currentTab !== "cache" || !getInput("cache-gallery-panel").open) return;
+    const images = sortedCacheImages();
+    const key = JSON.stringify(images.map(image => [image.id, image.modified_at, image.size, regeneratedImageVersions.get(image.id) ?? 0]));
+    if (key !== galleryRenderKey) {
+        renderCacheGallery(images);
+        galleryRenderKey = key;
+    }
+    syncGalleryRegeneration();
+}
+
+/** 탭에서 보이는 개별 재생성 상태 갱신. */
+function syncGalleryRegeneration() {
+    for (const item of getInput("cache-gallery").querySelectorAll("figure[data-image-id]")) {
+        item.classList.toggle("regenerating", regeneratingImages.has(item.dataset.imageId));
+    }
+}
+
+/** 선택 이미지와 정렬된 갤러리 순서의 탐색 상태 동기화. */
+function syncImageNavigation() {
+    const images = sortedCacheImages();
+    const index = images.findIndex(image => image.id === selectedCacheImage?.id);
+    getInput("image-prev").disabled = index <= 0;
+    getInput("image-next").disabled = index < 0 || index >= images.length - 1;
+    getInput("image-position").textContent = index < 0 ? "—" : `${index + 1} / ${images.length}`;
+}
+
+/** 현재 정렬 순서의 인접 캐시 이미지 선택. */
+function navigateImage(offset) {
+    const images = sortedCacheImages();
+    const index = images.findIndex(image => image.id === selectedCacheImage?.id);
+    const target = images[index + offset];
+    if (index >= 0 && target) showImageDialog(target);
+}
+
 
 /** 파일 수정 시각을 이용한 동일 이미지 ID의 브라우저 캐시 우회. */
 function getCacheImageUrl(image) {
@@ -356,6 +524,7 @@ function getCacheImageUrl(image) {
 /** 캐시 이미지의 미리보기 및 삭제 버튼 DOM 구성. */
 function createCacheImageElement(image) {
     const item = document.createElement("figure");
+    item.dataset.imageId = image.id;
     const thumbnail = document.createElement("div");
     thumbnail.className = "cache-thumbnail";
     const preview = document.createElement("img");
@@ -383,7 +552,10 @@ function createCacheImageElement(image) {
         event.stopPropagation();
         deleteCachedImage(image, deleteButton);
     });
-    thumbnail.append(openImage, deleteButton);
+    const regenerationLabel = document.createElement("span");
+    regenerationLabel.className = "regeneration-label";
+    regenerationLabel.textContent = "재생성 중";
+    thumbnail.append(openImage, deleteButton, regenerationLabel);
 
     const date = new Date(image.modified_at * 1000);
     caption.textContent = `${date.toLocaleString("ko-KR")} · ${(image.size / 1024).toFixed(0)} KB`;
@@ -433,16 +605,22 @@ async function loadCacheGallery() {
 
         const sizeMB = (data.cache_size / (1024 * 1024)).toFixed(2);
         statusElement.textContent = `저장된 이미지 ${data.image_count}개 · 사용 용량 ${sizeMB} MB`;
-        renderCacheGallery(data.images);
+        cacheImages = data.images;
+        cacheSize = data.cache_size;
+        updateCacheMeter();
+        renderVisibleCache();
+        syncImageNavigation();
 
         // 상세 화면의 선택 이미지와 갱신된 캐시 파일 정보 동기화.
         if (selectedCacheImage) {
             const updatedImage = data.images.find(image => image.id === selectedCacheImage.id);
             if (updatedImage && updatedImage.modified_at !== selectedCacheImage.modified_at) {
-                selectedCacheImage = updatedImage;
-                getInput("image-dialog-preview").src = getCacheImageUrl(updatedImage);
+                await showImageDialog(updatedImage);
             } else if (!updatedImage) {
+                imageDialogVersion += 1;
                 selectedImageRegenerable = false;
+                getInput("copy-metadata").disabled = true;
+                getInput("image-metadata").textContent = "캐시에 이미지가 없습니다.";
                 syncRegenerationButtons();
                 getInput("image-dialog-status").textContent = "캐시에 이미지가 없습니다.";
             }
@@ -454,6 +632,7 @@ async function loadCacheGallery() {
             return superseded;
         }
         statusElement.textContent = "캐시 목록을 불러오지 못했습니다.";
+        getInput("overview-cache").textContent = "—";
         console.error("[Naify] 캐시 조회 실패:", error);
     }
 
@@ -477,6 +656,7 @@ function syncRegenerationButtons() {
     const disabled = !selectedCacheImage || !selectedImageRegenerable
         || regeneratingImages.has(selectedCacheImage.id);
     setRegenerationButtonsDisabled(disabled);
+    syncGalleryRegeneration();
 }
 
 /** 선택 이미지 상세 표시 및 재생성 정보 조회. */
@@ -489,13 +669,23 @@ async function showImageDialog(image) {
     getInput("image-dialog-path").value = image.path;
     getInput("image-dialog-status").textContent = "재생성 정보 확인 중...";
     setRegenerationButtonsDisabled(true);
-    getInput("image-dialog").showModal();
+    syncImageNavigation();
+    getInput("image-metadata").textContent = "조회 중...";
+    getInput("copy-metadata").disabled = true;
+    const dialog = getInput("image-dialog");
+    if (!dialog.open) dialog.showModal();
     try {
-        const response = await fetch(`/cache/image/${encodeURIComponent(imageId)}/regeneration`, { cache: "no-store" });
+        const response = await fetch(`/cache/image/${encodeURIComponent(imageId)}/metadata`, {
+            cache: "no-store", headers: { "X-Naify-Action": "read-metadata" }
+        });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         if (version !== imageDialogVersion || selectedCacheImage?.id !== imageId) return;
-        selectedImageRegenerable = Boolean(data.available);
+        selectedImageRegenerable = data.available === true && data.metadata !== null
+            && typeof data.metadata === "object";
+        getInput("image-metadata").textContent = selectedImageRegenerable
+            ? JSON.stringify(data.metadata, null, 2) : "생성 당시 정보가 없습니다.";
+        getInput("copy-metadata").disabled = !selectedImageRegenerable;
         syncRegenerationButtons();
         getInput("image-dialog-status").textContent = regeneratingImages.has(imageId)
             ? "재생성 대기 또는 진행 중..."
@@ -503,6 +693,7 @@ async function showImageDialog(image) {
     } catch (error) {
         if (version === imageDialogVersion && selectedCacheImage?.id === imageId) {
             getInput("image-dialog-status").textContent = "재생성 정보를 읽지 못했습니다.";
+            getInput("image-metadata").textContent = "메타데이터 조회 실패";
         }
     }
 }
@@ -534,6 +725,10 @@ async function regenerateSelectedImage(mode) {
         if (selectedCacheImage?.id === imageId) {
             // 동일 해시의 이미지 교체에 따른 브라우저 캐시 우회.
             getInput("image-dialog-preview").src = getCacheImageUrl(selectedCacheImage);
+            if (refreshed !== false && cacheImages.some(image => image.id === imageId)) {
+                await showImageDialog(cacheImages.find(image => image.id === imageId));
+            }
+            if (selectedCacheImage?.id !== imageId) return;
             showTemporaryStatus(status, refreshed === false
                 ? "재생성 완료 · 캐시 목록 갱신 실패" : "재생성 완료!");
         }
@@ -604,14 +799,15 @@ async function clearAllCache() {
 // 07. 생성 요청 및 로그 영역 조작.
 /** 현재 생성 작업을 제외한 대기 요청 취소. */
 async function cancelPendingGenerationRequests() {
+    if (cancelBusy || !queueConnected || queueState.count === 0) return;
     const confirmed = confirm(
         "대기 중인 이미지 생성 요청을 모두 취소하시겠습니까?\n현재 생성 중인 이미지는 계속 처리됩니다."
     );
     if (!confirmed) return;
 
-    const button = getInput("cancel-pending-button");
     const statusElement = getInput("cancel-pending-status");
-    button.disabled = true;
+    cancelBusy = true;
+    syncCancelButton();
 
     try {
         const response = await fetch("/queue/cancel_pending", {
@@ -629,7 +825,8 @@ async function cancelPendingGenerationRequests() {
         showTemporaryStatus(statusElement, `대기 요청 취소 결과 확인 실패: ${error.message}`);
         console.error("[Naify] 대기 요청 취소 실패:", error);
     } finally {
-        button.disabled = false;
+        cancelBusy = false;
+        syncCancelButton();
     }
 }
 
@@ -667,10 +864,18 @@ function enableLogResize() {
 // 08. 실제 대기열 상태 시각화.
 let queueState = { active: null, waiting: [], count: 0, cache_revision: 0 };
 const QUEUE_DISPLAY_LIMIT = 6;
+let queueLayoutKey = null;
+let queueConnected = false;
+let cancelBusy = false;
+
+/** 연결 상태와 대기 요청 존재 여부에 따른 취소 버튼 갱신. */
+function syncCancelButton() {
+    getInput("cancel-pending-button").disabled = cancelBusy || !queueConnected || queueState.count === 0;
+}
 
 /** 서버의 생성 시작 시각을 기준으로 경과 시간 표시. */
 function updateGenerationTimer() {
-    if (!queueState.active) return;
+    if (!queueState.active || !queueConnected || document.hidden) return;
     const label = getInput("generation-queue-elapsed");
     if (!label) return;
     const elapsed = Math.max(0, Date.now() / 1000 - queueState.active.started_at);
@@ -684,6 +889,22 @@ function renderGenerationQueue() {
     const active = queueState.active;
     const count = Math.max(0, queueState.count);
     summary.textContent = "생성 중 " + (active ? 1 : 0) + " · 대기 " + count;
+    getInput("overview-active").textContent = active ? "1" : "0";
+    getInput("overview-waiting").textContent = String(count);
+    syncCancelButton();
+
+    // 진행률 변경 시 동일한 DOM 유지 및 채움 애니메이션의 연속성 보장.
+    const layoutKey = JSON.stringify([active?.id, active?.started_at, queueState.waiting]);
+    if (layoutKey === queueLayoutKey) {
+        if (active) {
+            const running = slots.querySelector(".running");
+            running.setAttribute("aria-valuenow", String(active.progress));
+            running.querySelector(".generation-queue-fill").style.width = active.progress + "%";
+        }
+        updateGenerationTimer();
+        return;
+    }
+    queueLayoutKey = layoutKey;
 
     const elements = [];
     if (active) {
@@ -760,9 +981,14 @@ function renderServerLog(event) {
     }
 
     const output = getInput("server-log-output");
-    const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 48;
+    if (typeof message !== "string") return;
     const line = document.createElement("div");
-    line.textContent = String(message);
+    line.textContent = message;
+    const category = classifyLog(message);
+    line.dataset.category = category;
+    line.className = "log-" + category;
+    const filter = getInput("log-filter").value;
+    line.hidden = filter !== "all" && filter !== category;
     output.appendChild(line);
 
     while (output.childElementCount > 300) {
@@ -770,7 +996,38 @@ function renderServerLog(event) {
     }
 
     if (Number.isSafeInteger(id) && id > 0) lastRenderedId = id;
-    if (atBottom) output.scrollTop = output.scrollHeight;
+    if (getInput("log-autoscroll").checked) output.scrollTop = output.scrollHeight;
+}
+
+/** 기존 로그 형식을 보존하는 메시지 유형 분류. */
+function classifyLog(message) {
+    const content = message.split(" | ").slice(1).join(" | ");
+    let category = "server";
+    if (/^Warning\b/i.test(content)) category = "warning";
+    else if (/failed|error|invalid|timeout|NovelAI HTTP/i.test(content)) category = "error";
+    else if (/^Generated\b|Cache hit|Config saved|API key saved/i.test(content)) category = "success";
+    else if (/^Queued\b|^Generating\b|^Regenerate\b/i.test(content)) category = "generation";
+
+    return category;
+}
+
+/** 필터 선택에 따른 기존 로그 표시 갱신. */
+function applyLogFilter() {
+    const filter = getInput("log-filter").value;
+    const output = getInput("server-log-output");
+    for (const line of output.children) line.hidden = filter !== "all" && line.dataset.category !== filter;
+    if (getInput("log-autoscroll").checked) output.scrollTop = output.scrollHeight;
+}
+
+/** 현재 필터에 표시되는 로그 복사. */
+async function copyVisibleLogs() {
+    const lines = Array.from(getInput("server-log-output").children).filter(line => !line.hidden);
+    try {
+        await navigator.clipboard.writeText(lines.map(line => line.textContent).join("\n"));
+        showTemporaryStatus(getInput("log-action-status"), "로그 복사 완료");
+    } catch (error) {
+        showTemporaryStatus(getInput("log-action-status"), "로그 복사 실패");
+    }
 }
 
 /** SSE 대기열 스냅샷의 필수 자료형과 값 범위 확인. */
@@ -801,6 +1058,7 @@ function receiveQueueSnapshot(event) {
         return;
     }
 
+    queueConnected = true;
     queueState = snapshot;
     renderGenerationQueue();
 
@@ -820,6 +1078,7 @@ function connectServerLogs() {
     stream.onopen = () => {
         status.textContent = "● 연결됨";
         status.classList.remove("disconnected");
+        loadCacheGallery();
 
         // 최초 동기화 실패 또는 재연결 이후 설정 복구.
         if (!settingsReady && !settingsBusy) {
@@ -832,6 +1091,12 @@ function connectServerLogs() {
     stream.onerror = () => {
         status.textContent = "● 연결 끊김 · 재연결 중...";
         status.classList.add("disconnected");
+        queueConnected = false;
+        getInput("overview-cache").textContent = "—";
+        getInput("overview-active").textContent = "—";
+        getInput("overview-waiting").textContent = "—";
+        getInput("generation-queue-summary").textContent = "연결 끊김 · 마지막 상태";
+        syncCancelButton();
     };
 }
 
@@ -841,6 +1106,44 @@ window.addEventListener("pageshow", (event) => {
     if (event.persisted) connectServerLogs();
 });
 
+initializeTabs();
+for (const id of SETTING_IDS) getInput(id).addEventListener("input", syncDirtyState);
+getInput("revert-settings").addEventListener("click", revertSettings);
+getInput("reload-settings").addEventListener("click", async () => {
+    if (settingsBusy) return;
+    setSettingsBusy(true);
+    try {
+        await refreshSettings();
+    } finally {
+        setSettingsBusy(false);
+    }
+});
+document.addEventListener("keydown", event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (!getInput("save-button").disabled) saveConfig();
+    }
+});
+getInput("cache-sort").addEventListener("change", () => {
+    renderVisibleCache();
+    syncImageNavigation();
+});
+getInput("thumbnail-size").addEventListener("input", () => {
+    document.documentElement.style.setProperty("--thumbnail-size", getInput("thumbnail-size").value + "px");
+});
+getInput("image-prev").addEventListener("click", () => navigateImage(-1));
+getInput("image-next").addEventListener("click", () => navigateImage(1));
+getInput("copy-metadata").addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText(getInput("image-metadata").textContent);
+        showTemporaryStatus(getInput("image-dialog-status"), "메타데이터 복사 완료");
+    } catch (error) {
+        showTemporaryStatus(getInput("image-dialog-status"), "메타데이터 복사 실패");
+    }
+});
+getInput("log-filter").addEventListener("change", applyLogFilter);
+getInput("copy-logs").addEventListener("click", copyVisibleLogs);
+getInput("log-autoscroll").addEventListener("change", applyLogFilter);
 getInput("save-button").addEventListener("click", saveConfig);
 getInput("preset-select").addEventListener("change", () => managePreset("activate"));
 getInput("preset-create").addEventListener("click", () => managePreset("create"));
@@ -877,12 +1180,14 @@ getInput("refresh-cache").addEventListener("click", loadCacheGallery);
 getInput("clear-cache").addEventListener("click", clearAllCache);
 getInput("cancel-pending-button").addEventListener("click", cancelPendingGenerationRequests);
 getInput("cache-gallery-panel").addEventListener("toggle", (event) => {
-    if (event.target.open) {
+    if (event.target.open && currentTab === "cache") {
+        renderVisibleCache();
         loadCacheGallery();
     }
 });
 setSettingsBusy(true);
 refreshSettings().finally(() => setSettingsBusy(false));
 loadApiKeyStatus();
+loadCacheGallery();
 connectServerLogs();
 enableLogResize();
