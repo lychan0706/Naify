@@ -6,7 +6,7 @@ Naify는 URL의 프롬프트로 이미지 생성 요청을 받고, NovelAI API�
 
 > **v1.2.0 — 정식 릴리스**
 >
-> Windows에서 실행할 수 있으며, Android는 현재 Termux에서 Python으로 실행해야 합니다. 배포 파일은 [Releases](https://github.com/lychan0706/Naify/releases)에서 확인할 수 있습니다.
+> Windows가 공식 지원 대상입니다. Android/Termux는 비공식 실행 환경이며 정식 지원 대상이 아닙니다. 배포 파일은 [Releases](https://github.com/lychan0706/Naify/releases)에서 확인할 수 있습니다.
 
 ## 주요 기능
 
@@ -172,7 +172,7 @@ Microsoft Store에서 설치한 Python은 AppData 기록을 Python 패키지의 
 
 Termux에서 `Ctrl+C`를 한 번 누르면 Manager 자동 종료와 동일한 안전 종료 절차를 시작합니다. 신규 이미지 요청은 차단하고 현재 생성 및 대기열에 등록된 요청은 모두 처리한 뒤 서버를 종료합니다. 종료 대기 중 `Ctrl+C`를 다시 누르면 즉시 강제 종료하므로 진행 중인 작업이 중단될 수 있으며 NovelAI Anlas가 이미 소비되었을 수 있습니다. `SIGTERM`도 안전 종료를 요청합니다.
 
-현재 Android APK는 제공되지 않습니다. Termux에서 Python과 `requirements.txt`의 의존성을 설치한 다음 `python main.py`로 실행할 수 있습니다. Android 전용 설치 및 백그라운드 실행 지원은 추후 과제입니다.
+Android는 공식 지원 및 정식 릴리스 검증 대상이 아닙니다. APK는 제공되지 않습니다. Termux에서 Python과 `requirements.txt`의 의존성을 설치하고 `python main.py`로 실행하는 비공식 사용은 가능하나 호환성을 보장하지 않습니다.
 
 ## 코드 구성
 

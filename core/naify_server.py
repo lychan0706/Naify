@@ -29,7 +29,8 @@ COMPACT_RETRY_INTERVAL = 3.0
 
 def open_manager() -> None:
     """기본 브라우저에서 Manager 열기."""
-    webbrowser.open(f"{MANAGER_ORIGIN}/")
+    if os.environ.get("NAIFY_NO_BROWSER") != "1":
+        webbrowser.open(f"{MANAGER_ORIGIN}/")
 
 
 def shutdown_server(app: fastapi.FastAPI, server: uvicorn.Server) -> None:

@@ -18,7 +18,7 @@ ORIGIN = "http://127.0.0.1:8000"
 def run() -> None:
     with tempfile.TemporaryDirectory(prefix="naify-browser-") as directory:
         env = os.environ.copy()
-        env.update(LOCALAPPDATA=directory, BROWSER="false")
+        env.update(LOCALAPPDATA=directory, NAIFY_NO_BROWSER="1")
         # CI에서 제한된 80번 대신 임시 포트로 동일한 리스너 충돌 및 복구 검증.
         blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):

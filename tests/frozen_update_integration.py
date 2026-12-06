@@ -65,7 +65,7 @@ def run(source: Path, destination: Path) -> None:
             "NAIFY_TEST_DOWNLOAD_URL": f"http://127.0.0.1:{http.server_port}/Naify.exe",
             "NAIFY_TEST_DOWNLOAD_SIZE": str(len(target_bytes)),
             "NAIFY_TEST_DOWNLOAD_HASH": expected_hash,
-            "BROWSER": "false"
+            "NAIFY_NO_BROWSER": "1"
         })
         old = subprocess.Popen([str(target)], cwd=root, env=env)
         restarted_pid = None
