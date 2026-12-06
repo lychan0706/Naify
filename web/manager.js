@@ -93,6 +93,34 @@ function initializeActionDialog() {
     dialog.addEventListener("cancel", () => { dialog.returnValue = "cancelled"; });
 }
 
+/** 튜토리얼 모달 및 원문 프롬프트 복사 이벤트 연결. */
+function initializeTutorial() {
+    const dialog = getInput("tutorial-dialog");
+    const status = getInput("tutorial-copy-status");
+    const prompt = getInput("tutorial-prompt");
+    getInput("tutorial-open").addEventListener("click", () => {
+        if (dialog.open) return;
+        showTemporaryStatus(status, "");
+        getInput("tutorial-prompt-details").open = false;
+        dialog.showModal();
+        dialog.scrollTop = 0;
+    });
+    for (const id of ["tutorial-close", "tutorial-done"]) {
+        getInput(id).addEventListener("click", () => dialog.close());
+    }
+    getInput("tutorial-copy").addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(prompt.value);
+            showTemporaryStatus(status, "프롬프트 복사 완료! 크랙에 붙여넣어 주세요.");
+        } catch (error) {
+            getInput("tutorial-prompt-details").open = true;
+            prompt.focus();
+            prompt.select();
+            showTemporaryStatus(status, "자동 복사 실패. 선택된 프롬프트를 직접 복사해 주세요.");
+        }
+    });
+}
+
 /** 서버 오류 응답의 안전한 메시지 추출. */
 async function getResponseError(response) {
     const payload = await response.json().catch(() => null);
@@ -2012,6 +2040,7 @@ getInput("image-delete").addEventListener("click", () => {
 });
 for (const [id, action] of [
     ["action-close", "close"],
+    ["tutorial-close", "close"],
     ["image-dialog-close", "close"],
     ["update-check", "original"],
     ["preset-create", "create"],
@@ -2053,6 +2082,7 @@ getInput("cancel-pending-button").addEventListener("click", cancelPendingGenerat
 setSettingsBusy(true);
 refreshSettings().finally(() => setSettingsBusy(false));
 loadApiKeyStatus();
+initializeTutorial();
 getInput("update-check").addEventListener("click", checkForUpdate);
 getInput("update-install").addEventListener("click", installUpdate);
 checkForUpdate();
