@@ -25,7 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from core import naify_api_work, naify_cache, naify_image_fetcher, naify_updater
 from core.naify_config import (
-    GenerationConfig, GenerationPrompt, NaifyConfig, NaifyConfigStore, NaifySecrets,
+    GenerationConfig, GenerationPrompt, NaifyConfig, NaifyConfigStore, NaifySecrets, PresetConfig,
     load_config_store, load_secrets, save_config_store, save_secrets
 )
 from core.naify_file_io import storage_http_error
@@ -308,6 +308,19 @@ def list_presets() -> dict[str, str | list[str]]:
         }
 
     return presets
+
+
+@app.get("/presets/config")
+def get_preset_config(name: str, request: Request) -> PresetConfig:
+    """활성 프리셋 변경 없이 지정된 프리셋의 독립 복사본 반환."""
+    if request.headers.get("x-naify-action") != "read-preset":
+        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
+    with config_lock:
+        if name not in naify_preset_store.presets:
+            raise fastapi.HTTPException(status_code=404, detail="Preset not found")
+        preset = naify_preset_store.presets[name].model_copy(deep=True)
+
+    return preset
 
 
 class PresetName(BaseModel):

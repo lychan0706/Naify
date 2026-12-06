@@ -163,9 +163,9 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .aligned-fields > .settings-fields > div > label { margin: 0; }
 .aligned-fields > .settings-fields > div > select { width: 100%; justify-self: end; }
 .aligned-fields > .settings-fields > div > input { width: min(100%,120px); justify-self: end; font-variant-numeric: tabular-nums; }
-.resolution-controls { display: grid; grid-template-columns: minmax(0,64px) auto minmax(0,64px) auto; align-items: center; justify-content: end; gap: 5px; min-width: 0; }
-.resolution-controls input { width: 100%; padding: 8px 4px; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
-.resolution-controls input::-webkit-inner-spin-button, .resolution-controls input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.resolution-controls { display: grid; grid-template-columns: minmax(0,76px) auto minmax(0,76px) auto; align-items: center; justify-content: end; gap: 5px; min-width: 0; }
+.resolution-controls input { width: 100%; padding: 8px 4px; text-align: center; font-variant-numeric: tabular-nums; }
+.resolution-controls input::-webkit-inner-spin-button { opacity: 1; }
 .resolution-controls button { padding: 0 8px; white-space: nowrap; }
 #prompt-fields .prompt-tabs { margin-bottom: 12px; }
 .api-key-panel summary, .image-metadata summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--accent-primary); cursor: pointer; font-size: 18px; font-weight: 600; list-style: none; }
@@ -301,7 +301,10 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .test-prompt-heading, .test-cache-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .test-prompt-heading { margin-bottom: var(--section-gap); }
 .test-prompt-heading h2, .test-cache-heading h2 { margin: 0; }
-#test-load-saved { min-height: 32px; font-size: 12px; padding-inline: 8px; }
+.test-preset-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.test-preset-actions button { min-height: 32px; font-size: 12px; padding-inline: 8px; }
+#action-preset-field { display: grid; gap: 6px; }
+#action-preset { width: 100%; }
 .test-workspace { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--section-gap); align-items: start; }
 .test-inputs { display: grid; gap: var(--section-gap); min-width: 0; }
 .test-inputs textarea { min-height: 54px; resize: vertical; overflow-y: auto; }
@@ -325,7 +328,7 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 #test-generation-fields { margin-top: var(--section-gap); }
 .test-generation-settings > .settings-fields > div { gap: 8px; margin-bottom: 8px; grid-template-columns: minmax(0,1fr) minmax(0,52%); }
 .test-generation-settings > .settings-fields > .resolution-row { grid-template-columns: minmax(0,1fr) minmax(0,190px); }
-.test-generation-settings .resolution-controls { grid-template-columns: minmax(0,58px) auto minmax(0,58px) auto; gap: 4px; }
+.test-generation-settings .resolution-controls { grid-template-columns: minmax(0,72px) auto minmax(0,72px) auto; gap: 4px; }
 .test-generation-settings .resolution-controls button { padding: 0 6px; font-size: 12px; }
 .test-generation-settings .settings-fields > div:last-child { margin-bottom: 0; }
 .test-result-home { position: sticky; top: 2px; min-width: 0; }
@@ -395,7 +398,7 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
     .preset-actions svg { width: 15px; height: 15px; }
     .aligned-fields > .settings-fields > div { grid-template-columns: minmax(0,1fr) minmax(0,52%); gap: 8px; }
     .aligned-fields > .settings-fields > .resolution-row { grid-template-columns: minmax(0,1fr) minmax(0,190px); }
-    .resolution-controls { grid-template-columns: minmax(0,58px) auto minmax(0,58px) auto; gap: 4px; }
+    .resolution-controls { grid-template-columns: minmax(0,72px) auto minmax(0,72px) auto; gap: 4px; }
     .resolution-controls input { font-size: 13px; }
     .resolution-controls button { padding: 0 6px; font-size: 12px; }
     .cache-gallery-actions { grid-template-columns: minmax(0,1fr) auto; }
@@ -451,7 +454,9 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 
 /* 이미지 즐겨찾기 표시 및 모바일 접근성. */
 .cache-thumbnail, .test-favorite-thumbnail { position: relative; }
-.cache-favorite-button { position: absolute; top: 5px; right: 5px; z-index: 2; width: 32px; height: 32px; min-height: 0; padding: 0; border-radius: 50%; color: white; background: rgba(0,0,0,.68); font-size: 23px; line-height: 1; opacity: 0; transition: opacity .15s ease; }
+.cache-favorite-button { position: absolute; top: 5px; right: 5px; z-index: 2; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: 0; color: white; background: transparent; opacity: 0; transition: opacity var(--motion-fast); }
+.cache-favorite-button:hover, .cache-favorite-button:active, .cache-favorite-button:disabled:hover { background: transparent; }
+.cache-favorite-button svg { width: 26px; height: 26px; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%)); }
 .cache-thumbnail:hover .cache-favorite-button, .test-favorite-thumbnail:hover .cache-favorite-button, .cache-favorite-button:focus-visible, .cache-favorite-button.is-favorite { opacity: 1; }
 .cache-favorite-button.is-favorite { color: #f5c542; }
 @media (hover: none) { .cache-favorite-button { opacity: 1; } }

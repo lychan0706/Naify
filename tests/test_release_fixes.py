@@ -121,6 +121,29 @@ class ReleaseFixTests(unittest.TestCase):
         finally:
             main.naify_preset_store, main.naify_config = original_store, original_config
 
+    def test_read_preset_does_not_activate_or_save(self) -> None:
+        store = naify_config.NaifyConfigStore()
+        store.presets["other"] = naify_config.PresetConfig()
+        store.presets["other"].generation.steps = 45
+        config = store.active_config()
+        request = SimpleNamespace(headers={"x-naify-action": "read-preset"})
+        with patch.object(main, "naify_preset_store", store), \
+                patch.object(main, "naify_config", config), \
+                patch.object(main, "save_config_store") as save:
+            preset = main.get_preset_config("other", request)
+            self.assertEqual(preset.generation.steps, 45)
+            preset.generation.steps = 50
+            self.assertEqual(store.presets["other"].generation.steps, 45)
+            self.assertEqual(store.active_preset, "default")
+            self.assertEqual(main.naify_config.generation.steps, 28)
+            save.assert_not_called()
+            with self.assertRaises(HTTPException) as missing:
+                main.get_preset_config("missing", request)
+            self.assertEqual(missing.exception.status_code, 404)
+            with self.assertRaises(HTTPException) as forbidden:
+                main.get_preset_config("other", SimpleNamespace(headers={}))
+            self.assertEqual(forbidden.exception.status_code, 403)
+
     def test_individual_cache_delete_keeps_other_images(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             cache_dir = Path(directory)

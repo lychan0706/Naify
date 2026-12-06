@@ -4,7 +4,7 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Naify</title>
-        <link rel="stylesheet" href="/static/style.css?v=test-generation-3">
+        <link rel="stylesheet" href="/static/style.css?v=test-generation-4">
     </head>
     <body>
         <header class="page-header">
@@ -171,7 +171,10 @@
                             <section class="settings-card">
                                 <div class="test-prompt-heading">
                                     <h2>테스트 프롬프트</h2>
-                                    <button type="button" id="test-load-saved" class="secondary-button" disabled>저장된 설정 불러오기</button>
+                                    <div class="test-preset-actions">
+                                        <button type="button" id="test-load-preset" class="secondary-button" disabled>프리셋 불러오기</button>
+                                        <button type="button" id="test-export-preset" class="secondary-button" disabled>프리셋으로 내보내기</button>
+                                    </div>
                                 </div>
                                 <div class="prompt-tabs" role="tablist" aria-label="테스트 프롬프트 종류">
                                     <button type="button" role="tab" id="test-prompt-tab-base" aria-selected="true" aria-controls="test-prompt-panel-base">Base Prompt</button>
@@ -354,7 +357,7 @@
         <dialog id="image-dialog" class="image-dialog" aria-labelledby="image-dialog-title">
             <div class="image-dialog-heading">
                 <h2 id="image-dialog-title">이미지 상세</h2>
-                <button type="button" id="image-dialog-close" class="secondary-button icon-button" aria-label="닫기"></button>
+                <button type="button" id="image-dialog-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button>
             </div>
             <div class="image-navigation">
                 <button type="button" id="image-prev" class="secondary-button">이전</button>
@@ -387,7 +390,7 @@
             </div>
         </dialog>
         <dialog id="test-image-dialog" class="image-dialog test-image-dialog" aria-labelledby="test-image-title">
-            <div class="image-dialog-heading"><h2 id="test-image-title">테스트 이미지</h2><button type="button" id="test-image-close" class="secondary-button icon-button" aria-label="닫기"></button></div>
+            <div class="image-dialog-heading"><h2 id="test-image-title">테스트 이미지</h2><button type="button" id="test-image-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button></div>
             <img id="test-image-preview" alt="테스트 이미지 확대 미리보기">
             <div class="test-image-actions">
                 <button type="button" id="test-image-restore">이미지 설정 불러오기</button>
@@ -398,7 +401,7 @@
         <dialog id="tutorial-dialog" class="tutorial-dialog" aria-labelledby="tutorial-title">
             <div class="image-dialog-heading">
                 <h2 id="tutorial-title">Naify에 오신 것을 환영해요!</h2>
-                <button type="button" id="tutorial-close" class="secondary-button icon-button" aria-label="닫기"></button>
+                <button type="button" id="tutorial-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button>
             </div>
             <p class="tutorial-intro">Naify는 크랙 대화 속 장면을 NovelAI 이미지로 실시간 생성해 주는 도구예요.</p>
             <section class="tutorial-section" aria-labelledby="tutorial-start-title">
@@ -459,9 +462,10 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
         </dialog>
         <dialog id="action-dialog" class="action-dialog" aria-labelledby="action-dialog-title">
             <form id="action-form" method="dialog">
-                <div class="image-dialog-heading"><h2 id="action-dialog-title"></h2><button type="button" id="action-close" class="secondary-button icon-button" aria-label="닫기"></button></div>
+                <div class="image-dialog-heading"><h2 id="action-dialog-title"></h2><button type="button" id="action-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button></div>
                 <p id="action-description"></p>
                 <label id="action-name-field" for="action-name" hidden>프리셋 이름<input id="action-name" type="text" maxlength="128" autocomplete="off"></label>
+                <label id="action-preset-field" for="action-preset" hidden>프리셋<select id="action-preset"></select></label>
                 <div class="action-dialog-buttons"><button type="button" id="action-cancel" class="secondary-button">취소</button><button type="button" id="action-include-favorites" class="danger-button" hidden>즐겨찾기 포함 전체 삭제</button><button id="action-confirm" type="submit">확인</button></div>
             </form>
         </dialog>
@@ -471,6 +475,6 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
             <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
             <button type="button" id="save-button" disabled>설정 저장</button>
         </div>
-        <script src="/static/manager.js?v=test-generation-3" defer></script>
+        <script src="/static/manager.js?v=test-generation-4" defer></script>
     </body>
 </html>

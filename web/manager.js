@@ -5,12 +5,63 @@ function getInput(id) {
     return element;
 }
 
-// 마지막 변경 해상도 축 기록.
+// 서버와 동일한 해상도 제한 및 마지막 변경 축.
+const MIN_RESOLUTION = 512;
+const MAX_RESOLUTION = 3008;
+const RESOLUTION_STEP = 64;
+const MAX_RESOLUTION_SUM = 3520;
 let lastEditedDimension = "height";
-for (const dimension of ["width", "height"]) {
-    getInput(dimension).addEventListener("input", () => {
-        lastEditedDimension = dimension;
-    });
+
+/** 두 변의 64픽셀 단위 및 합계 제한 보정. */
+function normalizeResolutionFields(prefix, preferred, commit = false) {
+    const width = getInput(prefix + "width");
+    const height = getInput(prefix + "height");
+    const fields = [width, height];
+    const values = fields.map(field => field.valueAsNumber);
+    if (values.some(value => !Number.isFinite(value))) {
+        const valid = false;
+        return valid;
+    }
+    const normalize = value => {
+        const normalized = Math.min(MAX_RESOLUTION, Math.max(MIN_RESOLUTION,
+            Math.floor((value + RESOLUTION_STEP / 2) / RESOLUTION_STEP) * RESOLUTION_STEP));
+        return normalized;
+    };
+    if (!commit && values.some(value => value !== normalize(value))) {
+        const valid = false;
+        return valid;
+    }
+    let [w, h] = values.map(normalize);
+    if (w + h > MAX_RESOLUTION_SUM) {
+        if (preferred === "width") h = MAX_RESOLUTION_SUM - w;
+        else w = MAX_RESOLUTION_SUM - h;
+    }
+    width.value = w;
+    height.value = h;
+    for (const field of fields) field.removeAttribute("aria-invalid");
+    const valid = true;
+
+    return valid;
+}
+
+/** 생성 설정 및 테스트 설정의 공통 해상도 입력 이벤트 연결. */
+function initializeResolutionControls(prefix, onDimension, sync) {
+    for (const dimension of ["width", "height"]) {
+        const field = getInput(prefix + dimension);
+        const update = commit => {
+            onDimension(dimension);
+            normalizeResolutionFields(prefix, dimension, commit);
+            sync();
+        };
+        field.addEventListener("input", () => update(false));
+        field.addEventListener("change", () => update(true));
+        field.addEventListener("blur", () => {
+            if (field.value !== "" && !field.validity.valid) update(true);
+        });
+        field.addEventListener("keydown", event => {
+            if (event.key === "Enter") update(true);
+        });
+    }
 }
 
 // 작업 결과 메시지의 자동 숨김 타이머.
@@ -48,6 +99,16 @@ async function askAction(title, description, options = {}) {
     input.setCustomValidity("");
     const confirmButton = getInput("action-confirm");
     const hasName = typeof options.name === "string";
+    const hasPresets = Array.isArray(options.presets);
+    const presetSelect = getInput("action-preset");
+    getInput("action-preset-field").hidden = !hasPresets;
+    presetSelect.disabled = !hasPresets;
+    presetSelect.required = hasPresets;
+    presetSelect.replaceChildren();
+    if (hasPresets) {
+        for (const name of options.presets) presetSelect.add(new Option(name, name));
+        if (options.presets.includes(options.selectedPreset)) presetSelect.value = options.selectedPreset;
+    }
     getInput("action-dialog-title").textContent = title;
     getInput("action-description").textContent = description;
     getInput("action-name-field").hidden = !hasName;
@@ -61,12 +122,14 @@ async function askAction(title, description, options = {}) {
     const result = await new Promise(resolve => {
         dialog.addEventListener("close", () => {
             resolve(dialog.returnValue === "include-favorites" ? "include-favorites" :
-                dialog.returnValue === "confirmed" ? (hasName ? input.value.trim() : true) : null);
+                dialog.returnValue === "confirmed" ? (hasName ? input.value.trim() : hasPresets ? presetSelect.value : true) : null);
         }, {once:true});
         dialog.showModal();
         if (hasName) {
             input.focus();
             input.select();
+        } else if (hasPresets) {
+            presetSelect.focus();
         } else {
             getInput("action-cancel").focus();
         }
@@ -94,6 +157,34 @@ function initializeActionDialog() {
         getInput(id).addEventListener("click", () => dialog.close("cancelled"));
     }
     dialog.addEventListener("cancel", () => { dialog.returnValue = "cancelled"; });
+}
+
+/** 모달 바깥에서 시작하고 끝난 포인터 클릭의 공통 취소 처리. */
+function initializeDialogDismissal() {
+    let outsideDialog = null;
+    const isOutside = (event, dialog) => {
+        const bounds = dialog.getBoundingClientRect();
+        const outside = event.target === dialog && (
+            event.clientX < bounds.left || event.clientX > bounds.right ||
+            event.clientY < bounds.top || event.clientY > bounds.bottom
+        );
+
+        return outside;
+    };
+    document.addEventListener("pointerdown", event => {
+        const dialog = event.target;
+        outsideDialog = event.button === 0 && dialog instanceof HTMLDialogElement &&
+            dialog.open && isOutside(event, dialog) ? dialog : null;
+    });
+    document.addEventListener("pointercancel", () => { outsideDialog = null; });
+    document.addEventListener("click", event => {
+        const dialog = outsideDialog;
+        outsideDialog = null;
+        if (!dialog?.open || !isOutside(event, dialog)) return;
+        const dismiss = dialog.querySelector("[data-dialog-dismiss]");
+        if (dismiss) dismiss.click();
+        else dialog.close("cancelled");
+    });
 }
 
 /** 튜토리얼 모달 및 원문 프롬프트 복사 이벤트 연결. */
@@ -373,6 +464,7 @@ function swapResolution() {
     width.value = height.value;
     height.value = originalWidth;
     lastEditedDimension = lastEditedDimension === "width" ? "height" : "width";
+    normalizeResolutionFields("", lastEditedDimension, true);
     syncDirtyState();
 }
 
@@ -608,6 +700,7 @@ function validateSettings() {
 /** 현재 설정 저장 및 서버 보정값 반영. */
 async function saveConfig() {
     if (settingsBusy || !settingsReady || countChangedFields() === 0) return;
+    normalizeResolutionFields("", lastEditedDimension, true);
     const invalid = validateSettings();
     if (invalid) {
         const tab = invalid.id === "test_webp_quality" ? "test" : ["max_cache_size", "webp_quality"].includes(invalid.id) ? "cache" : "settings";
@@ -957,6 +1050,7 @@ function createCacheActionIcon(action) {
     svg.setAttribute("aria-hidden", "true");
     const paths = action === "delete"
         ? ["M3 6h18", "M9 6V4h6v2", "M5 6l1 15h12l1-15", "M10 10v7", "M14 10v7"]
+        : action === "favorite" ? ["M12 2.5l2.93 5.94 6.56.95-4.75 4.63 1.12 6.53L12 17.47l-5.86 3.08 1.12-6.53-4.75-4.63 6.56-.95Z"]
         : action === "close" ? ["M6 6l12 12", "M18 6 6 18"]
         : action === "chevron" ? ["m6 9 6 6 6-6"]
         : action === "create" ? ["M12 5v14", "M5 12h14"]
@@ -996,7 +1090,8 @@ const favoriteRequests = new Set();
 /** 즐겨찾기 버튼의 표시 및 접근성 상태 동기화. */
 function syncFavoriteButton(button, image, test = false) {
     const favorite = image.favorite === true;
-    button.textContent = favorite ? "★" : "☆";
+    const icon = button.querySelector("svg");
+    icon.setAttribute("fill", favorite ? "currentColor" : "none");
     button.classList.toggle("is-favorite", favorite);
     button.setAttribute("aria-pressed", String(favorite));
     button.title = favorite ? "즐겨찾기 해제" : "즐겨찾기 추가";
@@ -1044,6 +1139,7 @@ function createFavoriteButton(image, test = false) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "cache-favorite-button";
+    button.appendChild(createCacheActionIcon("favorite"));
     syncFavoriteButton(button, image, test);
     button.addEventListener("click", () => {
         const images = test ? testCacheImages : cacheImages;
@@ -2115,6 +2211,7 @@ const TEST_PROMPT_IDS = ["base_prompt", "negative_prompt"];
 const TEST_SCENE_IDS = ["prompt", "char1", "char2", "char3"];
 const TEST_PAGE_SIZE = 48;
 let testInitialized = false;
+let testPresetBusy = false;
 let testDimension = "height";
 const testRequests = new Map();
 let testRequestSequence = 0;
@@ -2155,7 +2252,9 @@ function syncTestSettingsSummary() {
     const width = getInput("test-width").value || "—";
     const height = getInput("test-height").value || "—";
     const steps = getInput("test-steps").value || "—";
-    if (Number(width) > 0 && Number(height) > 0) {
+    if (Number(width) >= MIN_RESOLUTION && Number(height) >= MIN_RESOLUTION &&
+        Number(width) % RESOLUTION_STEP === 0 && Number(height) % RESOLUTION_STEP === 0 &&
+        Number(width) + Number(height) <= MAX_RESOLUTION_SUM) {
         const preview = getInput("test-result-card").querySelector(".test-result-preview");
         preview.style.aspectRatio = width + " / " + height;
     }
@@ -2180,7 +2279,9 @@ function syncTestControls() {
     const generate = getInput("test-generate");
     generate.disabled = !connected || !testInitialized;
     generate.textContent = testRequests.size > 0 ? "테스트 생성 추가" : "테스트 생성";
-    getInput("test-load-saved").disabled = !savedFields || !settingsReady || settingsBusy;
+    const presetUnavailable = !connected || !savedFields || !settingsReady || settingsBusy || testPresetBusy;
+    getInput("test-load-preset").disabled = presetUnavailable;
+    getInput("test-export-preset").disabled = presetUnavailable || !testInitialized;
     getInput("test-cache-refresh").disabled = !connected || testCacheBusy;
     getInput("test-cache-clear").disabled = !connected || testCacheBusy || testCacheImages.length === 0;
     for (const item of getInput("test-cache-gallery").querySelectorAll("figure[data-test-image-id]")) {
@@ -2216,6 +2317,94 @@ function loadSavedTestSettings() {
     testInitialized = true;
     syncTestSettingsSummary();
     syncTestControls();
+}
+
+/** 활성 상태를 변경하지 않는 저장 프리셋 선택 및 테스트 입력 복사. */
+async function loadTestPreset() {
+    if (getInput("test-load-preset").disabled) return;
+    const status = getInput("test-generation-status");
+    testPresetBusy = true;
+    syncTestControls();
+    try {
+        const response = await fetch("/presets", {cache: "no-store"});
+        if (!response.ok) throw new Error(await getResponseError(response));
+        const data = await response.json();
+        if (!Array.isArray(data.names) || !data.names.every(name => typeof name === "string") ||
+            !data.names.includes(data.active_preset)) throw new Error("잘못된 프리셋 목록");
+        const names = [...data.names].sort((a, b) => a.localeCompare(b, "ko", {
+            sensitivity: "variant", numeric: false
+        }));
+        const name = await askAction("프리셋 불러오기", "테스트 설정에 복사할 프리셋을 선택하세요.", {
+            presets: names, selectedPreset: data.active_preset, confirm: "불러오기"
+        });
+        if (name === null) return;
+        const presetResponse = await fetch("/presets/config?name=" + encodeURIComponent(name), {
+            cache: "no-store", headers: {"X-Naify-Action": "read-preset"}
+        });
+        if (!presetResponse.ok) throw new Error(await getResponseError(presetResponse));
+        const preset = await presetResponse.json();
+        const valid = TEST_GENERATION_IDS.every(id => typeof preset.generation?.[id] ===
+            (["model", "sampler", "noise_schedule"].includes(id) ? "string" : "number") &&
+            (typeof preset.generation[id] !== "number" || Number.isFinite(preset.generation[id]))) &&
+            TEST_PROMPT_IDS.every(id => typeof preset.prompt?.[id] === "string");
+        if (!valid) throw new Error("잘못된 프리셋 설정");
+        for (const id of TEST_GENERATION_IDS) setTestField(id, preset.generation[id]);
+        for (const id of TEST_PROMPT_IDS) setTestField(id, preset.prompt[id]);
+        testDimension = "height";
+        testInitialized = true;
+        syncTestSettingsSummary();
+        showTemporaryStatus(status, "프리셋 불러오기 완료!");
+    } catch (error) {
+        setStatus(status, "프리셋 불러오기 실패: " + error.message, "error");
+    } finally {
+        testPresetBusy = false;
+        syncTestControls();
+    }
+}
+
+/** 테스트 설정의 활성 프리셋 편집 화면 복사 및 미저장 상태 유지. */
+async function exportTestPreset() {
+    if (getInput("test-export-preset").disabled) return;
+    normalizeResolutionFields("test-", testDimension, true);
+    const {data, invalid} = collectTestInput("");
+    if (invalid) {
+        testSettingsExpanded = true;
+        syncTestSettingsSummary();
+        invalid.focus();
+        setStatus(getInput("test-generation-status"), "잘못된 숫자 입력값을 확인하세요.", "error");
+        return;
+    }
+    const ids = [...TEST_GENERATION_IDS, ...TEST_PROMPT_IDS];
+    const target = activePreset;
+    const dirty = ids.some(id => getInput(id).value !== savedFields[id]);
+    testPresetBusy = true;
+    syncTestControls();
+    try {
+        if (dirty) {
+            const confirmed = await askAction("프리셋으로 내보내기",
+                "'" + target + "'의 저장되지 않은 생성 및 프롬프트 설정을 테스트 값으로 바꿀까요?\n설정 저장 전에는 실제 프리셋에 반영되지 않아요.",
+                {confirm: "내보내기"});
+            if (!confirmed) return;
+        }
+        if (!settingsReady || settingsBusy || activePreset !== target || !queueConnected || updateRestarting) return;
+        for (const id of ids) {
+            const field = getInput(id);
+            const value = String(data.generation[id] ?? data.prompt_settings[id]);
+            if (field.tagName === "SELECT" && !Array.from(field.options).some(option => option.value === value)) {
+                field.add(new Option(value, value));
+            }
+            field.value = value;
+            field.removeAttribute("aria-invalid");
+        }
+        lastEditedDimension = testDimension;
+        selectTab("settings");
+        resizeVisiblePrompt();
+        syncDirtyState();
+        showTemporaryStatus(getInput("save-status"), "'" + target + "' 편집 화면으로 내보냈어요. 설정 저장을 눌러 반영하세요.");
+    } finally {
+        testPresetBusy = false;
+        syncTestControls();
+    }
 }
 
 /** 입력한 테스트 값의 스냅샷 구성 및 수치 검증. */
@@ -2291,6 +2480,8 @@ function syncTestProgress() {
 async function generateTestImage() {
     if (getInput("test-generate").disabled) return;
     const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
+    normalizeResolutionFields("test-", testDimension, true);
+    syncTestSettingsSummary();
     const {data, invalid} = collectTestInput(token);
     const status = getInput("test-generation-status");
     if (invalid) {
@@ -2516,16 +2707,19 @@ function initializeTestGeneration() {
             select(event.key === "Home" ? "base" : event.key === "End" ? "nega" : tab === "base" ? "nega" : "base", true);
         });
     }
-    for (const id of TEST_GENERATION_IDS) getInput("test-" + id).addEventListener("input", () => {
-        if (id === "width" || id === "height") testDimension = id;
-        getInput("test-" + id).removeAttribute("aria-invalid");
-        syncTestSettingsSummary();
-    });
+    initializeResolutionControls("test-", dimension => { testDimension = dimension; }, syncTestSettingsSummary);
+    for (const id of TEST_GENERATION_IDS.filter(id => id !== "width" && id !== "height")) {
+        getInput("test-" + id).addEventListener("input", () => {
+            getInput("test-" + id).removeAttribute("aria-invalid");
+            syncTestSettingsSummary();
+        });
+    }
     getInput("test-swap-resolution").addEventListener("click", () => {
         const width = getInput("test-width");
         const height = getInput("test-height");
         [width.value, height.value] = [height.value, width.value];
         testDimension = testDimension === "width" ? "height" : "width";
+        normalizeResolutionFields("test-", testDimension, true);
         syncTestSettingsSummary();
     });
     getInput("test-settings-toggle").addEventListener("click", () => {
@@ -2550,7 +2744,8 @@ function initializeTestGeneration() {
     syncTestSettingsSummary();
     updateTestUrlExample();
     syncTestResultPlacement();
-    getInput("test-load-saved").addEventListener("click", loadSavedTestSettings);
+    getInput("test-load-preset").addEventListener("click", loadTestPreset);
+    getInput("test-export-preset").addEventListener("click", exportTestPreset);
     getInput("test-generate").addEventListener("click", generateTestImage);
     getInput("test-cache-refresh").addEventListener("click", loadTestCache);
     getInput("test-cache-clear").addEventListener("click", () => deleteTestImage());
@@ -2580,11 +2775,13 @@ window.addEventListener("pageshow", (event) => {
 });
 
 initializeActionDialog();
+initializeDialogDismissal();
 initializeTestGeneration();
 initializeTabs();
 initializePromptTabs();
 initializeSettingsCollapse();
 getInput("swap-resolution").addEventListener("click", swapResolution);
+initializeResolutionControls("", dimension => { lastEditedDimension = dimension; }, syncDirtyState);
 for (const id of SETTING_IDS) getInput(id).addEventListener("input", () => {
     getInput(id).removeAttribute("aria-invalid");
     syncDirtyState();
@@ -2663,16 +2860,6 @@ for (const [id, action] of [
 ]) {
     getInput(id).prepend(createCacheActionIcon(action));
 }
-getInput("image-dialog").addEventListener("click", (event) => {
-    const dialog = event.currentTarget;
-    const bounds = dialog.getBoundingClientRect();
-    if (event.target === dialog && (
-        event.clientX < bounds.left || event.clientX > bounds.right ||
-        event.clientY < bounds.top || event.clientY > bounds.bottom
-    )) {
-        dialog.close();
-    }
-});
 getInput("image-dialog-copy").addEventListener("click", async () => {
     try {
         await navigator.clipboard.writeText(getInput("image-dialog-path").value);
