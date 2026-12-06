@@ -223,9 +223,27 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .server-log-hint { margin: 10px 0 0; }
 
 /* 08. 공통 모달 및 이미지 상세. */
-.image-dialog, .action-dialog { width: min(94vw,900px); max-height: 92dvh; overflow-y: auto; padding: var(--card-padding); border: 1px solid var(--border-color); border-radius: var(--radius-card); background: var(--bg-card); color: var(--text-primary); }
+.image-dialog, .action-dialog, .tutorial-dialog { width: min(94vw,900px); max-height: 92dvh; overflow-y: auto; padding: var(--card-padding); border: 1px solid var(--border-color); border-radius: var(--radius-card); background: var(--bg-card); color: var(--text-primary); }
 .action-dialog { max-width: 440px; }
-.image-dialog::backdrop, .action-dialog::backdrop { background: rgb(0 0 0 / 72%); }
+.brand-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tutorial-dialog { max-width: 640px; }
+.tutorial-dialog .image-dialog-heading h2 { min-width: 0; }
+.tutorial-intro, .tutorial-steps p { color: var(--text-secondary); margin: 6px 0 0; }
+.tutorial-section { border-top: 1px solid var(--border-color); margin-top: 16px; padding-top: 14px; }
+.tutorial-section h3 { color: var(--accent-primary); font-size: 15px; margin: 0 0 12px; }
+.tutorial-steps { list-style: none; counter-reset: tutorial-step; margin: 0; padding: 0; display: grid; gap: 14px; }
+.tutorial-steps > li { position: relative; padding-left: 38px; counter-increment: tutorial-step; }
+.tutorial-steps > li::before { content: counter(tutorial-step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; background: var(--bg-button); color: var(--accent-primary); border-radius: 50%; font-weight: 600; }
+.tutorial-steps p, .tutorial-section ul { font-size: 13px; line-height: 1.65; }
+.tutorial-section ul { padding-left: 20px; margin: 0; display: grid; gap: 6px; }
+.tutorial-notes h3 { color: var(--color-warning); }
+#tutorial-copy { margin-top: 10px; }
+#tutorial-copy-status:empty { display: none; }
+.tutorial-prompt-details { margin-top: 8px; }
+.tutorial-prompt-details summary { color: var(--text-secondary); cursor: pointer; font-size: 12px; }
+#tutorial-prompt { display: block; width: 100%; margin-top: 8px; min-height: 100px; resize: vertical; font: 12px/1.6 Consolas,"D2Coding",monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
+#tutorial-done { width: 100%; }
+.image-dialog::backdrop, .action-dialog::backdrop, .tutorial-dialog::backdrop { background: rgb(0 0 0 / 72%); }
 .image-dialog-heading, .image-dialog-path-row, .image-dialog-footer, .image-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .image-dialog-heading h2 { margin: 0; }
 .image-navigation { margin-top: 12px; }
@@ -255,7 +273,7 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 .tab-panel { animation: panel-enter var(--motion-normal) ease-out; }
 .tab-panel[data-slide="next"] { animation: panel-slide-next var(--motion-slide) var(--motion-ease); }
 .tab-panel[data-slide="previous"] { animation: panel-slide-previous var(--motion-slide) var(--motion-ease); }
-.image-dialog[open], .action-dialog[open] { animation: dialog-enter var(--motion-normal) var(--motion-ease); }
+.image-dialog[open], .action-dialog[open], .tutorial-dialog[open] { animation: dialog-enter var(--motion-normal) var(--motion-ease); }
 @keyframes panel-enter { from { opacity: .55; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes panel-slide-next { from { opacity: .65; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes panel-slide-previous { from { opacity: .65; transform: translateX(-20px); } to { opacity: 1; transform: translateX(0); } }

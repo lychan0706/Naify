@@ -4,13 +4,19 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Naify Manager</title>
-        <link rel="stylesheet" href="/static/style.css?v=update-helper-2">
+        <link rel="stylesheet" href="/static/style.css?v=tutorial-1">
     </head>
     <body>
         <header class="page-header">
             <div class="brand-row">
                 <div><h1>Naify <span>Manager</span></h1><p class="manager-close-hint">Manager 탭을 닫으면 Naify가 자동으로 종료됩니다.</p></div>
-                <span id="log-connection-status" class="log-connection-status disconnected" role="status">● 연결 중...</span>
+                <div class="brand-actions">
+                    <button type="button" id="tutorial-open" class="secondary-button" aria-haspopup="dialog" aria-controls="tutorial-dialog">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14m0-14C9 4 5 4 2 5v14c3-1 7-1 10 2 3-3 7-3 10-2V5c-3-1-7-1-10 2Z"/></svg>
+                        튜토리얼
+                    </button>
+                    <span id="log-connection-status" class="log-connection-status disconnected" role="status">● 연결 중...</span>
+                </div>
             </div>
             <div class="update-panel" id="update-panel" hidden>
                 <div class="update-copy">
@@ -247,6 +253,67 @@
                 <p id="image-dialog-status" role="status"></p>
             </div>
         </dialog>
+        <dialog id="tutorial-dialog" class="tutorial-dialog" aria-labelledby="tutorial-title">
+            <div class="image-dialog-heading">
+                <h2 id="tutorial-title">Naify에 오신 것을 환영해요!</h2>
+                <button type="button" id="tutorial-close" class="secondary-button icon-button" aria-label="닫기"></button>
+            </div>
+            <p class="tutorial-intro">Naify는 크랙 대화 속 장면을 NovelAI 이미지로 실시간 생성해 주는 도구예요.</p>
+            <section class="tutorial-section" aria-labelledby="tutorial-start-title">
+                <h3 id="tutorial-start-title">시작하기</h3>
+                <ol class="tutorial-steps">
+                    <li><strong>Naify를 실행해요!</strong><p>지금 이 화면이 보인다면 이미 준비 완료예요.</p></li>
+                    <li><strong>취향에 맞게 설정해요!</strong><p>NovelAI API 키를 등록하고 Base Prompt, Undesired Content, 이미지 생성 설정을 원하는 대로 설정한 뒤 저장해 주세요.</p></li>
+                    <li>
+                        <strong>크랙에 프롬프트를 적용해요!</strong>
+                        <p>아래 프롬프트를 복사해서 크랙의 유저노트 또는 대화 프로필에 붙여넣어 주세요.</p>
+                        <button type="button" id="tutorial-copy">
+                            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
+                            프롬프트 복사
+                        </button>
+                        <p id="tutorial-copy-status" role="status" aria-live="polite"></p>
+                        <details id="tutorial-prompt-details" class="tutorial-prompt-details">
+                            <summary>프롬프트 내용 보기</summary>
+                            <textarea id="tutorial-prompt" aria-label="크랙용 프롬프트" rows="7" readonly spellcheck="false"># 이미지출력방식OVERRIDE
+舊규칙無效·完全代替
+每턴必2장,Story 해당장면上端分散
+![](http://127.0.0.1/?_;_;_;_)
+";"槽分離,변수명·등호·他도메인禁,未用後槽省略
+NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
+공백→_,쉼표後공백禁
+順:인물→행동→자세→의상→髮→표정
+單獨優先,char≤3,설명·user묘사禁,성행위時pov,nsfw,uncensored,pussy,penis等
+第1槽=構圖·背景,第2~4槽=各人外形·行動限
+의상·髮色必,착장=날씨·장소·활동·취향反映
+환복時 취향內新組合·變奏必,反復避
+髮길이·色·가르마·앞머리·묶음詳記
+앞머리無=forehead,有=blunt_bangs
+눈매=tareme/jitome/tsurime中擇
+이미지最優先,서술·대사極小,必須外출력禁</textarea>
+                        </details>
+                    </li>
+                    <li><strong>이제 대화를 즐겨요!</strong><p>Naify를 켜 둔 상태로 평소처럼 대화하면 장면에 맞는 이미지가 실시간으로 생성돼요!</p></li>
+                </ol>
+            </section>
+            <section class="tutorial-section" aria-labelledby="tutorial-tips-title">
+                <h3 id="tutorial-tips-title">Naify 활용 팁</h3>
+                <ul>
+                    <li><strong>프리셋</strong>으로 다양한 설정을 저장하고 불러오세요!</li>
+                    <li><strong>캐시 관리</strong> 탭에서 생성한 이미지들을 감상하고 관리하세요!</li>
+                    <li>마음에 들지 않는 이미지는 <strong>재생성</strong>해 보세요!</li>
+                    <li>여러 이미지 요청이 와도 Naify가 순서대로 처리해 줘요!</li>
+                </ul>
+            </section>
+            <section class="tutorial-section tutorial-notes" aria-labelledby="tutorial-notes-title">
+                <h3 id="tutorial-notes-title">알아두세요!</h3>
+                <ul>
+                    <li>이용 중에는 <strong>Manager 탭을 닫지 마세요.</strong></li>
+                    <li>이미지 생성 설정에 따라 Anlas가 소모될 수 있어요.</li>
+                    <li>같은 요청은 캐시를 재사용해서 더 빠르게 불러올 수 있어요.</li>
+                </ul>
+            </section>
+            <div class="action-dialog-buttons"><button type="button" id="tutorial-done">좋아요, 시작할게요!</button></div>
+        </dialog>
         <dialog id="action-dialog" class="action-dialog" aria-labelledby="action-dialog-title">
             <form id="action-form" method="dialog">
                 <div class="image-dialog-heading"><h2 id="action-dialog-title"></h2><button type="button" id="action-close" class="secondary-button icon-button" aria-label="닫기"></button></div>
@@ -261,6 +328,6 @@
             <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
             <button type="button" id="save-button" disabled>설정 저장</button>
         </div>
-        <script src="/static/manager.js?v=update-helper-2" defer></script>
+        <script src="/static/manager.js?v=tutorial-1" defer></script>
     </body>
 </html>
