@@ -454,6 +454,30 @@ def get_regeneration_status(image_id: str) -> dict[str, bool]:
     return response
 
 
+@app.get("/cache/image/{image_id}/metadata")
+def get_cached_image_metadata(image_id: str, request: Request) -> dict[str, Any]:
+    """Manager 전용 생성 당시 프롬프트와 설정 조회."""
+    if request.headers.get("x-naify-action") != "read-metadata":
+        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
+
+    image_bytes = require_cached_image(image_id)
+    saved = read_regeneration_metadata(image_bytes)
+    metadata = None
+    if saved is not None:
+        metadata = {
+            "prompt": saved["prompt"],
+            "char1": saved["char1"],
+            "char2": saved["char2"],
+            "char3": saved["char3"],
+            "generation": saved["config"].generation.model_dump(mode="json"),
+            "prompt_settings": saved["config"].prompt.model_dump(mode="json")
+        }
+
+    response = {"available": metadata is not None, "metadata": metadata}
+
+    return response
+
+
 @app.post("/cache/image/{image_id}/regenerate/{mode}")
 async def regenerate_cached_image(image_id: str, mode: str, request: Request) -> dict[str, bool | str]:
     """

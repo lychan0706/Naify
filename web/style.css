@@ -715,3 +715,85 @@ button:disabled {
         min-width: 0;
     }
 }
+
+/* 12. 대시보드 및 탭 레이아웃. */
+:root { color-scheme: dark; --color-warning: #ce9178; --thumbnail-size: 180px; }
+[hidden] { display: none !important; }
+body { padding-top: 24px; }
+.page-header { margin-bottom: 18px; }
+.brand-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.brand-row h1 span { color: var(--text-secondary); font-size: .48em; font-weight: 500; margin-left: 8px; }
+.log-connection-status { padding: 5px 10px; border: 1px solid var(--border-color); border-radius: 20px; white-space: nowrap; }
+.overview-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin-top: 18px; }
+.overview-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 12px 16px; }
+.overview-card span { display: block; font-size: 12px; color: var(--text-secondary); }
+.overview-card strong { display: block; font-size: clamp(16px, 3vw, 24px); font-variant-numeric: tabular-nums; color: var(--accent-secondary); overflow-wrap: anywhere; }
+.dashboard { max-width: 1200px; margin: auto; }
+.dashboard-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border-color); margin-bottom: 18px; }
+.dashboard-tabs button { flex: 1; background: transparent; color: var(--text-secondary); border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; padding: 11px 8px; }
+.dashboard-tabs button:hover { background: var(--bg-card); color: var(--text-primary); }
+.dashboard-tabs button[aria-selected="true"] { color: var(--accent-primary); border-bottom-color: var(--accent-primary); background: var(--bg-card); }
+.tab-panel { animation: panel-enter .20s ease-out; }
+.settings-card { padding: 20px; }
+.settings-card h2 { margin-bottom: 16px; }
+.cache-settings-panel { margin-top: 16px; }
+.cache-settings-panel .cache-settings-fields { margin: 0; }
+.tab-panel > .cache-gallery-panel, .tab-panel > .server-log-panel { margin-top: 0; }
+.cache-image-details { border: 0; padding-top: 0; }
+details[open] > .summary-hint, details[open] > summary .summary-hint { display: none; }
+.generation-queue-header > span { margin-left: auto; }
+.generation-queue-header button { padding: 7px 10px; font-size: 12px; }
+.queue-action-status:empty, #preset-status:empty, #log-action-status:empty, #save-status:empty { display: none; }
+.generation-queue-slot.running { animation: active-glow 2.4s ease-in-out infinite; }
+.generation-queue-fill { transition: width .35s ease; }
+.secondary-button { background: #3e3e42; color: var(--text-primary); border: 1px solid #535358; }
+.secondary-button:hover { background: #4a4a50; }
+button:disabled:hover { transform: none; }
+.inline-control { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
+.inline-control select { min-width: 0; }
+.inline-control input[type="range"] { max-width: 120px; padding: 0; accent-color: var(--accent-primary); }
+.cache-meter { background: var(--bg-input); border-radius: 8px; height: 8px; overflow: hidden; }
+#cache-meter-fill { height: 100%; width: 0; background: var(--color-success); border-radius: inherit; transition: width .3s ease; }
+.cache-meter.over-limit #cache-meter-fill { background: var(--color-warning); }
+.muted { color: var(--text-secondary); font-size: 12px; }
+.cache-gallery { grid-template-columns: repeat(auto-fill,minmax(min(100%,var(--thumbnail-size)),1fr)); gap: 10px; }
+.cache-gallery figure { position: relative; transition: border-color .2s, transform .2s; }
+.cache-gallery figure:hover { border-color: var(--accent-secondary); }
+.cache-gallery figure.regenerating { border-color: var(--color-success); }
+.regeneration-label { display: none; position: absolute; bottom: 8px; left: 8px; padding: 4px 7px; background: #26473f; color: white; border-radius: 6px; font-size: 11px; }
+.regenerating .regeneration-label { display: block; }
+.image-dialog[open] { animation: dialog-enter .2s ease-out; }
+.image-navigation { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; gap: 12px; }
+.image-metadata { border-top: 1px solid var(--border-color); padding: 12px 0; }
+.image-metadata summary { cursor: pointer; color: var(--accent-primary); }
+.image-metadata pre { max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-input); padding: 12px; border-radius: 6px; font: 12px/1.6 Consolas,"D2Coding",monospace; }
+.server-log-output > .log-generation { color: var(--accent-secondary); }
+.server-log-output > .log-success { color: var(--color-success); }
+.server-log-output > .log-warning { color: var(--color-warning); }
+.server-log-output > .log-error { color: var(--color-error); }
+.server-log-output > .log-server { color: var(--text-secondary); }
+.save-actions { bottom: max(16px,env(safe-area-inset-bottom)); }
+.save-copy { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+#dirty-status { color: var(--text-secondary); }
+.save-actions.dirty #dirty-status { color: var(--accent-primary); }
+.save-actions button { min-width: 0; padding: 9px 14px; }
+@keyframes panel-enter { from { opacity: .55; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes dialog-enter { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes active-glow { 0%,100% { box-shadow: 0 0 0 0 rgb(78 201 176 / 0%); } 50% { box-shadow: 0 0 0 2px rgb(78 201 176 / 28%); } }
+@media (max-width: 768px) {
+    body { padding: 16px 12px 155px; }
+    .settings-card { padding: 16px; }
+    .overview-card { padding: 9px 10px; }
+    .generation-queue { padding: 10px; }
+    .generation-queue-header { gap: 7px; }
+    .generation-queue-header h3 { font-size: 14px; }
+    .save-actions { left: 8px; right: 8px; gap: 8px; }
+    .save-copy { flex-basis: 100%; }
+    .save-actions button { flex: 1; }
+    .cache-gallery-actions .inline-control { flex-wrap: wrap; }
+    .image-dialog { padding: 14px; max-height: 92dvh; }
+    #image-dialog-preview { max-height: 48dvh; }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+}
