@@ -36,5 +36,6 @@ DATA_DIR: Final[Path] = get_data_dir()
 CONFIG_PATH: Final[Path] = DATA_DIR / "config.json"
 SECRETS_PATH: Final[Path] = DATA_DIR / "secrets.json"
 CACHE_DIR: Final[Path] = DATA_DIR / "cache"
+TEST_CACHE_DIR: Final[Path] = DATA_DIR / "test_cache"
 RESOURCE_DIR: Final[Path] = get_resource_dir()
 WEB_DIR: Final[Path] = RESOURCE_DIR / "web"

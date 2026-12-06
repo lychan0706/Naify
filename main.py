@@ -11,6 +11,8 @@ from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote_plus
+from uuid import uuid4
+from hashlib import sha256
 
 import fastapi
 import httpx
@@ -23,7 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from core import naify_api_work, naify_cache, naify_image_fetcher, naify_updater
 from core.naify_config import (
-    NaifyConfig, NaifyConfigStore, NaifySecrets,
+    GenerationConfig, GenerationPrompt, NaifyConfig, NaifyConfigStore, NaifySecrets,
     load_config_store, load_secrets, save_config_store, save_secrets
 )
 from core.naify_file_io import storage_http_error
@@ -166,10 +168,13 @@ def validate_image_id(image_id: str) -> None:
         raise fastapi.HTTPException(status_code=400, detail="Invalid image ID")
 
 
-def require_cached_image(image_id: str) -> bytes:
+def require_cached_image(image_id: str, *, test: bool = False) -> bytes:
     """이미지 ID 검증 및 존재하는 캐시 이미지 반환."""
     validate_image_id(image_id)
-    image_bytes = naify_cache.get_image_from_cache(image_id)
+    image_bytes = (
+        naify_cache.get_image_from_cache(image_id, test=True)
+        if test else naify_cache.get_image_from_cache(image_id)
+    )
     if image_bytes is None:
         raise fastapi.HTTPException(status_code=404, detail="Cached image not found")
 
@@ -488,12 +493,14 @@ def get_regeneration_status(image_id: str) -> dict[str, bool]:
 
 
 @app.get("/cache/image/{image_id}/metadata")
+@app.get("/test-cache/image/{image_id}/metadata")
 def get_cached_image_metadata(image_id: str, request: Request) -> dict[str, Any]:
     """Manager 전용 생성 당시 프롬프트와 설정 조회."""
     if request.headers.get("x-naify-action") != "read-metadata":
         raise fastapi.HTTPException(status_code=403, detail="Forbidden")
 
-    image_bytes = require_cached_image(image_id)
+    test = request.url.path.startswith("/test-cache/")
+    image_bytes = require_cached_image(image_id, test=True) if test else require_cached_image(image_id)
     saved = read_regeneration_metadata(image_bytes)
     metadata = None
     if saved is not None:
@@ -595,6 +602,89 @@ def cancel_pending_generation_requests(request: Request) -> dict[str, int]:
         cancelled_count = naify_image_fetcher.cancel_pending_requests()
 
     response = {"cancelled_count": cancelled_count}
+
+    return response
+
+
+class TestGenerationInput(BaseModel):
+    """저장된 프리셋과 독립적인 테스트 생성 입력."""
+
+    token: str
+    generation: GenerationConfig
+    prompt_settings: GenerationPrompt
+    prompt: str = ""
+    char1: str = ""
+    char2: str = ""
+    char3: str = ""
+
+
+@app.post("/test/generate")
+async def generate_test_image(data: TestGenerationInput, request: Request) -> fastapi.Response:
+    """임시 설정 스냅샷 기반 테스트 생성 및 독립 캐시 저장."""
+    verify_manager_request(request, "test-generate")
+    validate_image_id(data.token)
+    with track_active_request(app):
+        config, secrets = await run_in_threadpool(snapshot_settings)
+        config.generation = data.generation.model_copy(deep=True)
+        config.prompt = data.prompt_settings.model_copy(deep=True)
+        preferred = request.headers.get("x-naify-resolution-priority", "height")
+        config.generation.fit_resolution("width" if preferred == "width" else "height")
+        image_id = sha256(uuid4().bytes).hexdigest()
+        image_bytes = await naify_image_fetcher.fetch_image(
+            image_id=image_id, secrets=secrets, config=config,
+            prompt=data.prompt, worker_thread=app.state.generation_worker,
+            char1=data.char1, char2=data.char2, char3=data.char3,
+            test_token=data.token
+        )
+        response = fastapi.Response(
+            content=image_bytes, media_type="image/webp",
+            headers={"Cache-Control": "no-store", "X-Naify-Image-Id": image_id}
+        )
+
+    return response
+
+
+@app.get("/test-cache/status")
+def get_test_cache_status(request: Request) -> dict[str, Any]:
+    """일반 이미지와 분리된 테스트 이미지 목록 및 용량 제한 반환."""
+    if request.headers.get("x-naify-action") != "read-test-cache":
+        raise fastapi.HTTPException(status_code=403, detail="Forbidden")
+    status = naify_cache.get_cache_status(test=True)
+    response = {**status, "max_cache_size": naify_cache.TEST_CACHE_MAX_SIZE}
+
+    return response
+
+
+@app.get("/test-cache/image/{image_id}")
+def get_test_cached_image(image_id: str) -> fastapi.Response:
+    """테스트 캐시 이미지 조회."""
+    image_bytes = require_cached_image(image_id, test=True)
+    response = fastapi.Response(
+        content=image_bytes, media_type="image/webp",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    )
+
+    return response
+
+
+@app.delete("/test-cache/image/{image_id}")
+def delete_test_cached_image(image_id: str, request: Request) -> dict[str, bool]:
+    """테스트 이미지 개별 삭제."""
+    verify_manager_request(request, "delete-test-image")
+    validate_image_id(image_id)
+    if not naify_cache.delete_image_from_cache(image_id, test=True):
+        raise fastapi.HTTPException(status_code=404, detail="Cached image not found")
+    response = {"deleted": True}
+
+    return response
+
+
+@app.delete("/test-cache")
+def clear_test_cached_images(request: Request) -> dict[str, int]:
+    """일반 캐시에 영향 없는 테스트 캐시 전체 삭제."""
+    verify_manager_request(request, "clear-test-cache")
+    deleted_count = naify_cache.clear_cache(test=True)
+    response = {"deleted_count": deleted_count}
 
     return response
 
