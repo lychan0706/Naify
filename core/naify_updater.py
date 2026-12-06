@@ -202,7 +202,20 @@ try {
     if ($null -ne $old -and -not $old.WaitForExit(60000)) {
         throw 'Naify did not exit'
     }
-    if ((Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:NAIFY_UPDATE_HASH) {
+    # .NET 기반 해시 계산으로 PowerShell 모듈 의존성 제거.
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($staged)
+        try {
+            $hash = $sha256.ComputeHash($stream)
+            $actual = [BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $stream.Dispose()
+        }
+    } finally {
+        $sha256.Dispose()
+    }
+    if ($actual -ne $env:NAIFY_UPDATE_HASH) {
         throw 'Update integrity check failed'
     }
     while (-not $replaced) {
