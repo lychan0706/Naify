@@ -97,7 +97,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent-se
 button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px; flex: 0 0 auto; aspect-ratio: 1; max-width: 100%; }
 .inline-control { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
 .dashboard-tabs, .prompt-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; border-bottom: 1px solid var(--border-color); }
-.dashboard-tabs { margin-bottom: var(--section-gap); }
+.dashboard-tabs { margin-bottom: var(--section-gap); grid-template-columns: repeat(4,minmax(0,1fr)); }
 .prompt-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .dashboard-tabs button, .prompt-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; color: var(--text-secondary); padding: 8px 4px; }
 .dashboard-tabs button:hover, .prompt-tabs button:hover { background: var(--bg-card); color: var(--text-primary); }
@@ -288,6 +288,42 @@ button svg, .cache-action-legend svg { display: block; width: 18px; height: 18px
 @keyframes active-glow { 0%,100% { box-shadow: 0 0 0 0 rgb(78 201 176 / 0%); } 50% { box-shadow: 0 0 0 2px rgb(78 201 176 / 28%); } }
 @keyframes preview-spin { to { transform: rotate(360deg); } }
 @keyframes cache-finished { from { opacity: .75; border-color: var(--color-success); } to { opacity: 1; border-color: var(--border-color); } }
+
+/* 테스트 생성의 독립 입력 및 결과 영역. */
+.test-intro, .test-cache-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.test-intro p, .test-cache-heading h2 { margin: 0; }
+.test-workspace { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--section-gap); align-items: start; }
+.test-inputs { display: grid; gap: var(--section-gap); min-width: 0; }
+.test-inputs textarea { min-height: 54px; resize: vertical; overflow-y: auto; }
+.test-inputs .prompt-tabs { margin-bottom: 10px; }
+.test-scene-fields { display: grid; gap: 6px; margin-top: 12px; }
+.test-scene-fields label { margin: 0; }
+.test-scene-fields details summary { color: var(--text-secondary); cursor: pointer; }
+.test-scene-fields details label { margin-top: 8px; }
+.test-generation-settings > .settings-fields > div { gap: 8px; margin-bottom: 8px; grid-template-columns: minmax(0,1fr) minmax(0,52%); }
+.test-generation-settings > .settings-fields > .resolution-row { grid-template-columns: minmax(0,1fr) minmax(0,190px); }
+.test-generation-settings .resolution-controls { grid-template-columns: minmax(0,58px) auto minmax(0,58px) auto; gap: 4px; }
+.test-generation-settings .resolution-controls button { padding: 0 6px; font-size: 12px; }
+.test-generation-settings .settings-fields > div:last-child { margin-bottom: 0; }
+.test-cost-hint { margin: -10px 0 0; text-align: center; }
+.test-result-card { position: sticky; top: 12px; }
+.test-result-preview { display: grid; place-items: center; min-height: 200px; background: var(--bg-input); border-radius: var(--radius-control); overflow: hidden; }
+.test-result-preview img { display: block; max-width: 100%; max-height: 70dvh; object-fit: contain; }
+.test-result-preview p { padding: 12px; text-align: center; }
+#test-progress { margin-top: 12px; }
+#test-generation-status, #test-cache-action-status { overflow-wrap: anywhere; }
+#test-cache-meter-fill { height: 100%; width: 0; background: var(--color-success); border-radius: inherit; transition: width .3s ease; }
+#test-cache-meter.over-limit #test-cache-meter-fill { background: var(--color-warning); }
+.test-cache-gallery { --cache-columns: 6; }
+.test-cache-gallery .test-thumbnail-actions { display: grid; grid-template-columns: minmax(0,1fr) 32px; gap: 3px; margin-top: 4px; }
+.test-thumbnail-actions button { font-size: 12px; min-width: 0; padding: 0 4px; white-space: normal; }
+.test-thumbnail-open { display: block; width: 100%; padding: 0; min-height: 0; background: transparent; border: 0; }
+.test-thumbnail-open:hover { background: transparent; }
+#test-image-preview { display: block; max-width: 100%; max-height: 65dvh; margin: 16px auto; object-fit: contain; border-radius: var(--radius-control); }
+.test-image-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.test-image-actions button { flex: 1; }
+@media (max-width: 900px) { .test-workspace { grid-template-columns: minmax(0,1fr); } .test-result-card { position: static; } .test-cache-gallery { --cache-columns: 4; } }
+@media (max-width: 480px) { .test-cache-gallery { --cache-columns: 2; margin-inline: 0; } .dashboard-tabs button { font-size: 12px; } .test-intro button { width: 100%; } }
 
 /* 10. 반응형 레이아웃 및 모션 감소. */
 @media (min-width:900px) {

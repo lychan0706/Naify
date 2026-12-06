@@ -4,7 +4,7 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Naify</title>
-        <link rel="stylesheet" href="/static/style.css?v=dashboard-2">
+        <link rel="stylesheet" href="/static/style.css?v=test-generation-1">
     </head>
     <body>
         <header class="page-header">
@@ -54,6 +54,7 @@
         <main class="dashboard">
             <nav class="dashboard-tabs" role="tablist" aria-label="Naify 메뉴">
                 <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="true">생성 설정</button>
+                <button type="button" role="tab" id="tab-test" aria-controls="panel-test" aria-selected="false" tabindex="-1">테스트 생성</button>
                 <button type="button" role="tab" id="tab-cache" aria-controls="panel-cache" aria-selected="false" tabindex="-1">이미지 관리</button>
                 <button type="button" role="tab" id="tab-logs" aria-controls="panel-logs" aria-selected="false" tabindex="-1">서버 로그</button>
             </nav>
@@ -162,6 +163,118 @@
                     </div>
                 </details>
             </div>
+            <div class="tab-panel" id="panel-test" role="tabpanel" aria-labelledby="tab-test" hidden>
+                <div class="test-intro">
+                    <p class="muted">설정 저장 없이 자유롭게 테스트해 보세요. 입력한 값으로 매번 새 이미지를 생성해요.</p>
+                    <button type="button" id="test-load-saved" class="secondary-button" disabled>저장된 설정 불러오기</button>
+                </div>
+                <div class="test-workspace">
+                    <div class="test-inputs">
+                        <section class="settings-card">
+                            <h2>테스트 프롬프트</h2>
+                            <div class="prompt-tabs" role="tablist" aria-label="테스트 프롬프트 종류">
+                                <button type="button" role="tab" id="test-prompt-tab-base" aria-selected="true" aria-controls="test-prompt-panel-base">Base Prompt</button>
+                                <button type="button" role="tab" id="test-prompt-tab-nega" aria-selected="false" aria-controls="test-prompt-panel-nega" tabindex="-1">Undesired Content</button>
+                            </div>
+                            <div id="test-prompt-panel-base" role="tabpanel" aria-labelledby="test-prompt-tab-base">
+                                <textarea id="test-base_prompt" aria-label="테스트 Base Prompt" rows="4"></textarea>
+                            </div>
+                            <div id="test-prompt-panel-nega" role="tabpanel" aria-labelledby="test-prompt-tab-nega" hidden>
+                                <textarea id="test-negative_prompt" aria-label="테스트 Undesired Content" rows="4"></textarea>
+                            </div>
+                            <div class="test-scene-fields">
+                                <label for="test-prompt">Prompt</label>
+                                <textarea id="test-prompt" rows="2" placeholder="장면 프롬프트"></textarea>
+                                <details id="test-characters">
+                                    <summary>캐릭터 프롬프트 (최대 3명)</summary>
+                                    <label for="test-char1">Character 1</label>
+                                    <textarea id="test-char1" rows="2"></textarea>
+                                    <label for="test-char2">Character 2</label>
+                                    <textarea id="test-char2" rows="2"></textarea>
+                                    <label for="test-char3">Character 3</label>
+                                    <textarea id="test-char3" rows="2"></textarea>
+                                </details>
+                            </div>
+                        </section>
+                        <section class="settings-card aligned-fields test-generation-settings">
+                            <h2>이미지 생성 설정</h2>
+                            <div class="settings-fields" id="test-generation-fields">
+                    <div>
+                        <label for="test-model">생성 모델:</label>
+                        <select id="test-model">
+                            <option value="nai-diffusion-4-5-full">NAI Diffusion 4.5 Full</option>
+                            <option value="nai-diffusion-4-5-curated">NAI Diffusion 4.5 Curated</option>
+                            <option value="nai-diffusion-5-full">NAI Diffusion 5 Full</option>
+                            <option value="nai-diffusion-5-curated">NAI Diffusion 5 Curated</option>
+                        </select>
+                    </div>
+                    <div class="resolution-row">
+                        <span class="field-label">해상도:</span>
+                        <div class="resolution-controls" role="group" aria-label="해상도">
+                            <input type="number" id="test-width" aria-label="이미지 너비" min="512" max="3008" step="64" value="1216">
+                            <span aria-hidden="true">×</span>
+                            <input type="number" id="test-height" aria-label="이미지 높이" min="512" max="3008" step="64" value="832">
+                            <button type="button" id="test-swap-resolution" class="secondary-button" title="너비와 높이 반전">반전</button>
+                        </div>
+                    </div>
+                    <div><label for="test-steps">생성 단계(Steps):</label> <input type="number" id="test-steps" min="1" max="50" value="28"></div>
+                    <div><label for="test-prompt_guidance">프롬프트 가이던스:</label> <input type="number" id="test-prompt_guidance" min="0" max="10" step="0.1" value="7"></div>
+                    <div>
+                        <label for="test-sampler">샘플러:</label>
+                        <select id="test-sampler">
+                            <option value="k_euler_ancestral">Euler Ancestral</option>
+                            <option value="k_euler">Euler</option>
+                            <option value="k_dpmpp_2s_ancestral">DPM++ 2S Ancestral</option>
+                            <option value="k_dpmpp_2m_sde">DPM++ 2M SDE</option>
+                            <option value="k_dpmpp_2m">DPM++ 2M</option>
+                            <option value="k_dpmpp_sde">DPM++ SDE</option>
+                        </select>
+                    </div>
+                    <div><label for="test-prompt_guidance_rescale">가이던스 리스케일:</label> <input type="number" id="test-prompt_guidance_rescale" min="0" max="1" step="0.01" value="0.4"></div>
+                    <div>
+                        <label for="test-noise_schedule">노이즈 스케줄:</label>
+                        <select id="test-noise_schedule">
+                            <option value="karras">Karras</option>
+                            <option value="exponential">Exponential</option>
+                            <option value="polyexponential">Polyexponential</option>
+                        </select>
+                    </div>
+
+                            </div>
+                        </section>
+                        <button type="button" id="test-generate" disabled>테스트 생성</button>
+                        <p class="muted test-cost-hint">테스트 생성도 Anlas를 소모할 수 있어요.</p>
+                    </div>
+                    <section class="settings-card test-result-card">
+                        <h2>생성 결과</h2>
+                        <div class="test-result-preview">
+                            <img id="test-result-image" alt="테스트 생성 이미지" hidden>
+                            <p id="test-result-empty" class="muted">생성된 이미지가 여기에 표시돼요.</p>
+                        </div>
+                        <div id="test-progress" class="generation-queue-slot" role="progressbar" aria-label="테스트 생성 진행률" aria-valuemin="0" aria-valuemax="100" hidden>
+                            <div id="test-progress-fill" class="generation-queue-fill"></div>
+                            <span id="test-progress-elapsed" class="generation-queue-elapsed">대기 중</span>
+                        </div>
+                        <p id="test-generation-status" role="status" aria-live="polite"></p>
+                    </section>
+                </div>
+                <section class="settings-card test-cache-panel">
+                    <div class="test-cache-heading">
+                        <h2>테스트 캐시 관리</h2>
+                        <div class="cache-toolbar-buttons">
+                            <button type="button" id="test-cache-refresh" class="secondary-button cache-toolbar-icon" title="목록 새로고침" aria-label="테스트 목록 새로고침"></button>
+                            <button type="button" id="test-cache-clear" class="danger-button cache-toolbar-icon" title="테스트 이미지 전체 삭제" aria-label="테스트 이미지 전체 삭제" disabled></button>
+                        </div>
+                    </div>
+                    <p id="test-cache-status" role="status">테스트 이미지 목록을 확인하는 중...</p>
+                    <div class="cache-meter" id="test-cache-meter" role="progressbar" aria-label="테스트 캐시 사용량" aria-valuemin="0" aria-valuemax="100"><div id="test-cache-meter-fill"></div></div>
+                    <p id="test-cache-usage" class="muted"></p>
+                    <p class="muted">일반 이미지와 별도로 보관되며, 용량이 초과되면 오래된 이미지부터 삭제돼요.</p>
+                    <p id="test-cache-action-status" role="status" aria-live="polite"></p>
+                    <div id="test-cache-gallery" class="cache-gallery test-cache-gallery"></div>
+                    <button type="button" id="test-cache-more" class="secondary-button cache-load-more" hidden>더 보기</button>
+                </section>
+            </div>
             <div class="tab-panel" id="panel-cache" role="tabpanel" aria-labelledby="tab-cache" hidden>
                 <section class="settings-card aligned-fields cache-settings-panel">
                     <h2>캐시 설정</h2>
@@ -257,6 +370,15 @@
                 <p id="image-dialog-status" role="status"></p>
             </div>
         </dialog>
+        <dialog id="test-image-dialog" class="image-dialog test-image-dialog" aria-labelledby="test-image-title">
+            <div class="image-dialog-heading"><h2 id="test-image-title">테스트 이미지</h2><button type="button" id="test-image-close" class="secondary-button icon-button" aria-label="닫기"></button></div>
+            <img id="test-image-preview" alt="테스트 이미지 확대 미리보기">
+            <div class="test-image-actions">
+                <button type="button" id="test-image-restore">이미지 설정 불러오기</button>
+                <button type="button" id="test-image-delete" class="danger-button">이미지 삭제</button>
+            </div>
+            <p id="test-image-status" role="status"></p>
+        </dialog>
         <dialog id="tutorial-dialog" class="tutorial-dialog" aria-labelledby="tutorial-title">
             <div class="image-dialog-heading">
                 <h2 id="tutorial-title">Naify에 오신 것을 환영해요!</h2>
@@ -331,6 +453,6 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
             <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
             <button type="button" id="save-button" disabled>설정 저장</button>
         </div>
-        <script src="/static/manager.js?v=dashboard-2" defer></script>
+        <script src="/static/manager.js?v=test-generation-1" defer></script>
     </body>
 </html>
