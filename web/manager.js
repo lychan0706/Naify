@@ -86,6 +86,35 @@ function initializeTabs() {
     }
 }
 
+// 세로 화면에서만 독립적인 설정 카드 접기 상태 유지.
+const portraitSettingsQuery = window.matchMedia("(orientation: portrait)");
+const collapsedSettings = new Set();
+
+/** 화면 방향에 따른 설정 카드 표시 및 접근성 상태 동기화. */
+function syncSettingsCollapse() {
+    for (const name of ["prompt", "generation"]) {
+        const button = getInput(name + "-toggle");
+        const collapsed = portraitSettingsQuery.matches && collapsedSettings.has(name);
+        getInput(name + "-fields").hidden = collapsed;
+        button.setAttribute("aria-expanded", String(!collapsed));
+        button.closest(".collapsible-settings-card").classList.toggle("is-collapsed", collapsed);
+    }
+}
+
+/** 모바일 카드 접기 및 화면 방향 전환 이벤트 연결. */
+function initializeSettingsCollapse() {
+    for (const name of ["prompt", "generation"]) {
+        getInput(name + "-toggle").addEventListener("click", () => {
+            if (!portraitSettingsQuery.matches) return;
+            if (collapsedSettings.has(name)) collapsedSettings.delete(name);
+            else collapsedSettings.add(name);
+            syncSettingsCollapse();
+        });
+    }
+    portraitSettingsQuery.addEventListener("change", syncSettingsCollapse);
+    syncSettingsCollapse();
+}
+
 const SETTING_IDS = [
     "model", "width", "height", "steps", "prompt_guidance", "sampler",
     "prompt_guidance_rescale", "noise_schedule", "base_prompt",
@@ -140,6 +169,20 @@ function setSettingsBusy(busy) {
     }
     getInput("preset-delete").disabled = busy || !presetsReady || presetCount <= 1;
     for (const id of SETTING_IDS) getInput(id).disabled = busy || !settingsReady;
+    getInput("swap-resolution").disabled = busy || !settingsReady;
+    syncDirtyState();
+}
+
+/** 너비와 높이 입력값 및 해상도 보정 우선 축 반전. */
+function swapResolution() {
+    if (settingsBusy || !settingsReady) return;
+    const width = getInput("width");
+    const height = getInput("height");
+    if (width.value === height.value) return;
+    const originalWidth = width.value;
+    width.value = height.value;
+    height.value = originalWidth;
+    lastEditedDimension = lastEditedDimension === "width" ? "height" : "width";
     syncDirtyState();
 }
 
@@ -579,7 +622,7 @@ function sortedCacheImages() {
 
 /** 갤러리 표시 상태 및 파일 변경 기반 썸네일 렌더링. */
 function renderVisibleCache() {
-    if (currentTab !== "cache" || !getInput("cache-gallery-panel").open || !cacheImagesLoaded) return;
+    if (currentTab !== "cache" || !cacheImagesLoaded) return;
     const images = sortedCacheImages();
     const key = JSON.stringify(images.map(image => [image.id, image.modified_at, image.size, regeneratedImageVersions.get(image.id) ?? 0]));
     if (key !== galleryRenderKey && key !== galleryPendingKey) {
@@ -732,7 +775,7 @@ async function renderCacheGallery(images, key) {
         gallery.appendChild(empty);
     } else {
         for (let index = 0; index < images.length; index += CACHE_RENDER_BATCH) {
-            if (version !== cacheRenderVersion || currentTab !== "cache" || !getInput("cache-gallery-panel").open) return;
+            if (version !== cacheRenderVersion || currentTab !== "cache") return;
             const fragment = document.createDocumentFragment();
             for (const image of images.slice(index, index + CACHE_RENDER_BATCH)) {
                 fragment.appendChild(createCacheImageElement(image));
@@ -1347,6 +1390,8 @@ window.addEventListener("pageshow", (event) => {
 });
 
 initializeTabs();
+initializeSettingsCollapse();
+getInput("swap-resolution").addEventListener("click", swapResolution);
 for (const id of SETTING_IDS) getInput(id).addEventListener("input", syncDirtyState);
 getInput("revert-settings").addEventListener("click", revertSettings);
 getInput("reload-settings").addEventListener("click", async () => {
@@ -1404,7 +1449,9 @@ for (const [id, action] of [
     ["image-delete", "delete"],
     ["legend-original", "original"],
     ["legend-current", "current"],
-    ["legend-delete", "delete"]
+    ["legend-delete", "delete"],
+    ["refresh-cache", "original"],
+    ["clear-cache", "delete"]
 ]) {
     getInput(id).prepend(createCacheActionIcon(action));
 }
@@ -1430,17 +1477,6 @@ getInput("save-api-key").addEventListener("click", saveApiKey);
 getInput("refresh-cache").addEventListener("click", loadCacheGallery);
 getInput("clear-cache").addEventListener("click", clearAllCache);
 getInput("cancel-pending-button").addEventListener("click", cancelPendingGenerationRequests);
-getInput("cache-gallery-panel").addEventListener("toggle", (event) => {
-    if (event.target.open && currentTab === "cache") {
-        loadCacheGallery();
-    } else if (!event.target.open) {
-        cacheRenderVersion += 1;
-        if (galleryPendingKey !== null) {
-            galleryPendingKey = null;
-            galleryRenderKey = null;
-        }
-    }
-});
 setSettingsBusy(true);
 refreshSettings().finally(() => setSettingsBusy(false));
 loadApiKeyStatus();
