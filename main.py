@@ -424,6 +424,14 @@ def update_secrets(secrets: NaifySecrets, request: Request) -> None:
 
 
 # 캐시 갤러리 조회 및 관리.
+@app.get("/cache/summary")
+def get_cache_summary() -> dict[str, int]:
+    """이미지 목록 구성 없는 상단 캐시 용량 조회."""
+    response = {"cache_size": naify_cache.get_cache_size()}
+
+    return response
+
+
 @app.get("/cache/status")
 def get_cache_status() -> dict[str, Any]:
     """현재 캐시 목록 및 사용 용량 반환."""
