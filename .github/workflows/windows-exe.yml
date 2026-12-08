@@ -106,6 +106,6 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw "Stable release already exists; never overwrite published stable builds." }
           $size = (Get-Item dist/Naify.exe).Length
           $hash = (Get-FileHash dist/Naify.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          $notes = "Naify $tag. Stable Windows build. Includes five-card tutorial, image and test-cache management, automatic port recovery and stable-channel updates. Regression, browser and packaged updater integration tests passed.`n`nNaify-Update: $env:GITHUB_RUN_NUMBER $env:GITHUB_SHA $size $hash"
+          $notes = "Naify $tag. Stable Windows build. Includes a four-step guided setup, a separate example style preset and a reusable copy button for Crack image rules. Regression, browser and packaged updater integration tests passed.`n`nNaify-Update: $env:GITHUB_RUN_NUMBER $env:GITHUB_SHA $size $hash"
           gh release create $tag dist/Naify.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Naify $tag" --notes $notes --latest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
