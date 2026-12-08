@@ -50,22 +50,36 @@ def run() -> None:
                     page.goto(ORIGIN)
                     expect(page.locator("#dashboard-overview")).to_be_visible()
                     expect(page.locator("#overview-port-status")).to_contain_text("8000")
-                    page.locator("#tutorial-open").click()
-                    expect(page.locator("#tutorial-counter")).to_have_text("1 / 5")
-                    for index in range(5):
-                        if index:
-                            page.locator("#tutorial-next").click()
-                        expect(page.locator("#tutorial-counter")).to_have_text(f"{index + 1} / 5")
-                        for img in page.locator("[data-tutorial-page]:visible img").all():
-                            img.scroll_into_view_if_needed()
-                            expect(img).to_be_visible()
-                            img.evaluate("(img) => img.decode()")
-                        if index == 3:
-                            assert ":8000/" in page.locator("#tutorial-prompt").input_value()
-                            page.locator("#tutorial-copy").click()
-                            assert ":8000/" in page.evaluate("navigator.clipboard.readText()")
-                    page.locator("#tutorial-done").click()
+                    expect(page.locator("#tutorial-counter")).to_have_text("1 / 4")
+                    page.locator("#tour-key-help summary").click()
+                    expect(page.locator("#tour-key-help a")).to_be_visible()
+                    page.locator("#tutorial-next").click()
+                    expect(page.locator("#tutorial-counter")).to_have_text("2 / 4")
+                    base = page.locator("#base_prompt")
+                    original = client.get(ORIGIN + "/config").json()
+                    original_name = client.get(ORIGIN + "/presets").json()["active_preset"]
+                    for name in ("예시 그림체", "예시 그림체 2"):
+                        page.locator("#tour-example").click()
+                        expect(page.locator("#preset-select")).to_have_value(name)
+                        expect(base).to_have_value("masterpiece, best quality, very aesthetic, incredibly absurdres, highly detailed")
+                        assert client.get(ORIGIN + "/config").json()["prompt"]["negative_prompt"].endswith("bad portrait, sketch")
+                    preserved = client.get(ORIGIN + "/presets/config", params={"name": original_name},
+                                           headers={"X-Naify-Action": "read-preset"}).json()
+                    assert preserved["prompt"] == original["prompt"]
+                    assert preserved["generation"] == original["generation"]
+                    page.locator("#tutorial-next").click()
+                    page.locator("#tutorial-copy").click()
+                    assert ":8000/" in page.evaluate("navigator.clipboard.readText()")
+                    page.locator("#tour-placement summary").click()
+                    for location in ("profile", "user-note"):
+                        page.locator("#tour-location").select_option(location)
+                        page.locator("#tour-location-image").evaluate("(img) => img.decode()")
+                    page.locator("#tutorial-next").click()
+                    expect(page.locator("#tutorial-counter")).to_have_text("4 / 4")
+                    page.locator("#tutorial-next").click()
                     expect(page.locator("#tutorial-dialog")).not_to_be_visible()
+                    page.locator("#tutorial-copy").click()
+                    expect(page.locator("#rules-status")).to_contain_text("복사했어요")
                     blocker.close()
                     deadline = time.monotonic() + 15
                     while time.monotonic() < deadline:
@@ -77,9 +91,10 @@ def run() -> None:
                     assert client.get(f"http://127.0.0.1:{compact_port}/", follow_redirects=False).status_code == 307
                     expect(page.locator("#overview-port-status")).to_contain_text("정상")
                     page.locator("#tutorial-open").click()
-                    page.locator('[data-tutorial-index="3"]').click()
+                    page.locator("#tutorial-next").click()
+                    page.locator("#tutorial-next").click()
                     assert ":8000/" not in page.locator("#tutorial-prompt").input_value()
-                    page.locator("#tutorial-close").click()
+                    page.locator("#tutorial-skip").click()
                     mobile = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
                     small = mobile.new_page()
                     small.on("pageerror", lambda error: errors.append(str(error)))
@@ -89,12 +104,15 @@ def run() -> None:
                     expect(small.locator("#dashboard-overview")).not_to_be_visible()
                     small.reload()
                     expect(small.locator("#dashboard-overview")).not_to_be_visible()
+                    expect(small.locator("#tutorial-dialog")).not_to_be_visible()
                     small.locator("#tutorial-open").click()
-                    expect(small.locator("#tutorial-counter")).to_have_text("1 / 5")
-                    small.locator('[data-tutorial-index="3"]').click()
-                    expect(small.locator("#tutorial-counter")).to_have_text("4 / 5")
-                    assert small.locator(".tutorial-application-grid img").count() == 2
-                    small.locator("#tutorial-close").click()
+                    expect(small.locator("#tutorial-counter")).to_have_text("1 / 4")
+                    small.locator("#tutorial-next").click()
+                    small.locator("#tutorial-next").click()
+                    expect(small.locator("#tutorial-counter")).to_have_text("3 / 4")
+                    expect(small.locator("#tutorial-copy")).to_be_visible()
+                    small.locator("#tutorial-copy").click()
+                    small.locator("#tutorial-skip").click()
                     assert not errors, errors
                     mobile.close()
                     desktop.close()

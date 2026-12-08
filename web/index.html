@@ -4,20 +4,18 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
         <title>Naify</title>
-        <link rel="stylesheet" href="/static/style.css?v=1.2.0">
+        <link rel="stylesheet" href="/static/style.css?v=1.2.0-tour2">
     </head>
     <body>
         <header class="page-header">
             <div class="brand-row">
                 <div class="brand-identity">
                     <h1>Naify</h1>
+                    <span id="tour-hint" hidden role="status">이미지 관리에서 장면을 즐겨찾기에 담거나 다시 그려볼 수 있어요.</span>
                     <span id="log-connection-status" class="log-connection-status" role="status">● 연결 중...</span>
                 </div>
                 <div class="brand-actions">
-                    <button type="button" id="tutorial-open" class="secondary-button" aria-haspopup="dialog" aria-controls="tutorial-dialog">
-                        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14m0-14C9 4 5 4 2 5v14c3-1 7-1 10 2 3-3 7-3 10-2V5c-3-1-7-1-10 2Z"/></svg>
-                        튜토리얼
-                    </button>
+                    <button type="button" id="tutorial-open" aria-label="튜토리얼 다시 보기" title="튜토리얼 다시 보기" aria-controls="tutorial-dialog">?</button>
                     <button type="button" id="dashboard-toggle" class="secondary-button icon-button" aria-controls="dashboard-overview" aria-expanded="true" aria-label="대시보드 접기" title="대시보드 접기">
                         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
@@ -169,6 +167,7 @@
                             <p id="api-key-save-status" role="status"></p>
                         </div>
                     </details>
+                    <div id="tour-rules"><span id="rules-status" role="status"></span><button id="tutorial-copy" type="button">출력 규칙 복사</button><textarea id="rules-manual" aria-label="직접 복사할 출력 규칙" readonly hidden></textarea></div>
                 </div>
                 <div class="tab-panel" id="panel-cache" role="tabpanel" aria-labelledby="tab-cache" hidden>
                     <section class="settings-card aligned-fields cache-settings-panel">
@@ -193,12 +192,12 @@
                                     <input type="range" id="thumbnail-columns" min="1" max="4" value="4" step="1" disabled>
                                     <output id="thumbnail-columns-value" for="thumbnail-columns">4열</output>
                                 </label>
+                                <p class="cache-action-legend muted"><span id="legend-original">원본 설정 재생성</span><span id="legend-current">현재 저장된 설정 재생성</span><span id="legend-delete">삭제</span></p>
                                 <div class="cache-toolbar-buttons">
                                     <button type="button" id="refresh-cache" class="secondary-button cache-toolbar-icon" title="목록 새로고침" aria-label="목록 새로고침"></button>
                                     <button type="button" id="clear-cache" class="danger-button cache-toolbar-icon" title="이미지 전체 삭제" aria-label="이미지 전체 삭제"></button>
                                 </div>
                             </div>
-                            <p class="cache-action-legend muted"><span id="legend-original">원본 설정 재생성</span><span id="legend-current">현재 저장된 설정 재생성</span><span id="legend-delete">삭제</span></p>
                             <p id="cache-action-status" role="status"></p>
                             <div id="cache-gallery" class="cache-gallery"></div>
                             <button type="button" id="cache-load-more" class="secondary-button cache-load-more" hidden>더 보기</button>
@@ -412,70 +411,27 @@
             </div>
             <p id="test-image-status" role="status"></p>
         </dialog>
-        <dialog id="tutorial-dialog" class="tutorial-dialog" aria-labelledby="tutorial-title">
-            <div class="tutorial-header">
-                <div class="tutorial-brand"><h2 id="tutorial-title">Naify</h2><span>시작 가이드</span></div>
-                <span id="tutorial-counter" class="muted" aria-live="polite">1 / 5</span>
-                <button type="button" id="tutorial-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button>
+        <div id="tour-ring" hidden aria-hidden="true"></div>
+        <div id="tour-pointer" hidden aria-hidden="true"></div>
+        <aside id="tutorial-dialog" role="dialog" aria-labelledby="tour-title" hidden>
+            <header><small id="tutorial-counter"></small><button id="tutorial-skip" class="tour-link">건너뛰기</button></header>
+            <h2 id="tour-title" tabindex="-1"></h2>
+            <p id="tour-message" aria-live="polite"></p>
+            <details id="tour-key-help"><summary>키는 어디서 받나요?</summary>
+                <a href="https://novelai.net/stories" target="_blank" rel="noopener">NovelAI 열기 ↗</a>
+                <p>User Settings → Account → Get Persistent API Token에서 키를 복사한 뒤 이 탭으로 돌아오세요.</p>
+            </details>
+            <div id="tour-styles">
+                <a href="https://arca.live/b/aiart?category=NAI_SFW&amp;target=all&amp;keyword=%EA%B7%B8%EB%A6%BC%EC%B2%B4" target="_blank" rel="noopener">그림체 모음 보기 ↗</a>
+                <button id="tour-example" class="secondary-button">예시 그림체 붙여넣기</button>
+                <small id="tour-example-status" role="status"></small>
             </div>
-            <div id="tutorial-pages" class="tutorial-pages">
-                <section class="tutorial-page" data-tutorial-page aria-labelledby="tutorial-page-1">
-                    <div class="tutorial-hero">
-                        <div class="tutorial-hero-copy">
-                            <span class="tutorial-kicker">AI 채팅의 새로운 즐거움</span>
-                            <h3 id="tutorial-page-1">상상만 하지 마세요.</h3>
-                            <p>평소처럼 대화하세요.<br>Naify가 이야기 속 장면을 눈앞에 보여드려요.</p>
-                        </div>
-                        <img class="tutorial-screenshot" src="/static/tutorial/play.webp" alt="실제 크랙 플레이 화면">
-                    </div>
-                </section>
-                <section class="tutorial-page" data-tutorial-page aria-labelledby="tutorial-page-2" hidden>
-                    <h3 id="tutorial-page-2">상상을 그림으로.</h3>
-                    <p class="tutorial-lead">Naify가 채팅 AI와 NovelAI를 연결해요.</p>
-                    <div class="tutorial-flow">
-                        <div class="tutorial-flow-inputs">
-                            <div class="tutorial-flow-node"><strong>채팅 AI</strong><small>무엇을 그릴지</small><code>two_boys,kissing</code></div>
-                            <div class="tutorial-flow-node tutorial-flow-naify"><strong>Naify 설정</strong><small>어떻게 그릴지</small><small>그림체 · 해상도</small></div>
-                        </div>
-                        <svg class="tutorial-flow-join" viewBox="0 0 300 30" aria-hidden="true"><path d="M75 0 V8 H225 V0 M150 8 V27 M145 22 L150 27 L155 22" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
-                        <div class="tutorial-flow-node tutorial-flow-naify"><strong>Naify</strong><small>프롬프트 결합 및 생성 요청</small></div>
-                        <div class="tutorial-flow-arrow" aria-hidden="true">↓</div>
-                        <div class="tutorial-flow-node"><strong>NovelAI API</strong><small>이미지 생성</small></div>
-                        <div class="tutorial-flow-arrow" aria-hidden="true">↓</div>
-                        <div class="tutorial-flow-node tutorial-flow-naify"><strong>Naify</strong><small>이미지 압축 · 저장 · 반환</small></div>
-                        <div class="tutorial-flow-arrow" aria-hidden="true">↓</div>
-                        <figure class="tutorial-result"><img src="/static/tutorial/example.webp" alt="two_boys,kissing 생성 예시" loading="lazy"><figcaption>채팅 화면에 이미지 표시!</figcaption></figure>
-                    </div>
-                    <aside class="tutorial-note tutorial-tip"><strong><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6m-5 4h4m-2-20a7 7 0 0 0-4 13c1 1 1 2 1 3h6c0-1 0-2 1-3a7 7 0 0 0-4-13Z"/></svg> 활용 팁</strong><p>크랙에서 고성능 AI 모델을 사용하면 장면과 캐릭터 묘사가 더 정확하고 일관될 수 있어요. 여러 이미지 요청은 Naify가 순서대로 처리해 줘요.</p></aside>
-                    <aside class="tutorial-note tutorial-warning"><strong><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0ZM12 9v4m0 4h.01"/></svg> 알아두세요</strong><p>NovelAI API 연결 상태에 따라 이미지 표시까지 약 3~10초 또는 그 이상 걸릴 수 있어요.</p></aside>
-                </section>
-                <section class="tutorial-page" data-tutorial-page aria-labelledby="tutorial-page-3" hidden>
-                    <h3 id="tutorial-page-3">당신의 이야기,<br>당신만의 그림체.</h3>
-                    <div class="tutorial-style-grid">
-                        <figure><img src="/static/tutorial/style-a.webp" alt="그림체 A" loading="lazy"><figcaption>Style A</figcaption></figure>
-                        <figure><img src="/static/tutorial/style-b.webp" alt="그림체 B" loading="lazy"><figcaption>Style B</figcaption></figure>
-                    </div>
-                    <p class="tutorial-lead">원하는 그림체, 색감, 분위기까지.<br>취향에 맞는 이미지를 만들어 보세요.</p>
-                    <div class="tutorial-setup">
-                        <div><strong>NovelAI API 키 등록</strong><small>생성 설정 탭에서 API 키를 등록하고 저장해 주세요.</small></div>
-                        <div><strong>Base Prompt · Undesired Content</strong><small>원하는 그림체와 생성 옵션을 설정하고 저장해 주세요.</small></div>
-                    </div>
-                    <aside class="tutorial-note tutorial-tip"><strong><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6m-5 4h4m-2-20a7 7 0 0 0-4 13c1 1 1 2 1 3h6c0-1 0-2 1-3a7 7 0 0 0-4-13Z"/></svg> 활용 팁</strong><p>프리셋으로 좋아하는 설정을 저장하고 자유롭게 바꿔 보세요.</p></aside>
-                    <aside class="tutorial-note tutorial-warning"><strong><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0ZM12 9v4m0 4h.01"/></svg> 알아두세요</strong><p>이미지 생성 설정에 따라 Anlas가 소모될 수 있어요.</p></aside>
-                </section>
-                <section class="tutorial-page" data-tutorial-page aria-labelledby="tutorial-page-4" hidden>
-                    <h3 id="tutorial-page-4">복사하고, 붙여넣고,<br>즐기세요!</h3>
-                    <div class="tutorial-application-grid">
-                        <figure><a href="/static/tutorial/profile.webp" target="_blank" rel="noopener" aria-label="대화 프로필 예시 확대"><img src="/static/tutorial/profile.webp" alt="크랙 대화 프로필 정보란에 프롬프트를 적용한 화면" loading="lazy"></a><figcaption>대화 프로필</figcaption></figure>
-                        <figure><a href="/static/tutorial/user-note.webp" target="_blank" rel="noopener" aria-label="유저노트 예시 확대"><img src="/static/tutorial/user-note.webp" alt="크랙 유저노트에 프롬프트를 적용한 화면" loading="lazy"></a><figcaption>유저노트</figcaption></figure>
-                    </div>
-                    <p class="tutorial-lead">아래 프롬프트를 크랙의 대화 프로필 또는 유저노트에 붙여넣으세요.</p>
-                    <p id="tutorial-port-note" class="port-status">80번 포트를 사용할 수 없어 복사되는 주소는 8000번 포트를 사용해요.</p>
-                    <button type="button" id="tutorial-copy"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2h3"/></svg> 전용 프롬프트 복사</button>
-                    <p id="tutorial-copy-status" role="status" aria-live="polite"></p>
-                    <details id="tutorial-prompt-details" class="tutorial-prompt-details">
-                        <summary>프롬프트 내용 보기</summary>
-                        <textarea id="tutorial-prompt" aria-label="크랙용 프롬프트" rows="7" readonly spellcheck="false"># 이미지출력방식OVERRIDE
+            <div id="tour-placement"><details><summary>붙여넣을 위치 보기</summary>
+                <select id="tour-location" aria-label="붙여넣을 위치"><option value="user-note">유저노트</option><option value="profile">대화 프로필 정보란</option></select>
+                <img id="tour-location-image" src="/static/tutorial/user-note.webp" alt="유저노트에 출력 규칙을 붙여넣은 예시">
+            </details>
+            <p id="tutorial-port-note" class="muted">현재 서버 주소에 맞춰 8000번 포트가 포함돼요.</p>
+            <textarea hidden id="tutorial-prompt" aria-label="크랙용 프롬프트" rows="7" readonly spellcheck="false"># 이미지출력방식OVERRIDE
 舊규칙無效·完全代替
 每턴必2장,Story 해당장면上端分散
 ![](http://127.0.0.1/?_;_;_;_)
@@ -490,39 +446,10 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
 髮길이·色·가르마·앞머리·묶음詳記
 앞머리無=forehead,有=blunt_bangs
 눈매=tareme/jitome/tsurime中擇
-이미지最優先,서술·대사極小,必須外출력禁</textarea>
-                    </details>
-                    <p class="tutorial-lead">이제 평소처럼 대화를 시작하세요!</p>
-                    <aside class="tutorial-note tutorial-warning"><strong><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0ZM12 9v4m0 4h.01"/></svg> 알아두세요</strong><p>이용 중에는 Naify를 종료하지 마세요.</p></aside>
-                </section>
-                <section class="tutorial-page" data-tutorial-page aria-labelledby="tutorial-page-5" hidden>
-                    <h3 id="tutorial-page-5">즐거움은 이제부터.</h3>
-                    <p class="tutorial-lead">Naify를 더 다양하게 즐겨보세요.</p>
-                    <div class="tutorial-feature-grid">
-                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><strong>이미지 관리</strong><p>이야기 속 장면을 다시 감상하세요.</p></article>
-                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M20 12a8 8 0 0 0-14-5M4 12a8 8 0 0 0 14 5"/></svg><strong>재생성</strong><p>마음에 들지 않는 장면은 다시 그려보세요.</p></article>
-                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z"/></svg><strong>즐겨찾기</strong><p>소중한 이미지를 삭제되지 않도록 보호하세요.</p></article>
-                        <article class="tutorial-feature"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6m-5 0v7L4 20a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1l-6-10V3M7 15h10"/></svg><strong>테스트 생성</strong><p>새로운 그림체와 설정을 실험해 보세요.</p></article>
-                    </div>
-                    <aside class="tutorial-note tutorial-tip"><strong><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6m-5 4h4m-2-20a7 7 0 0 0-4 13c1 1 1 2 1 3h6c0-1 0-2 1-3a7 7 0 0 0-4-13Z"/></svg> 활용 팁</strong><p>테스트 생성 탭에서는 저장된 설정을 변경하지 않고 새로운 설정을 시험할 수 있어요.</p></aside>
-                </section>
-            </div>
-            <div class="tutorial-footer">
-                <nav class="tutorial-dots" aria-label="튜토리얼 페이지 선택">
-                    <button type="button" data-tutorial-index="0" aria-label="1번째 카드" aria-current="step"></button>
-                    <button type="button" data-tutorial-index="1" aria-label="2번째 카드"></button>
-                    <button type="button" data-tutorial-index="2" aria-label="3번째 카드"></button>
-                    <button type="button" data-tutorial-index="3" aria-label="4번째 카드"></button>
-                    <button type="button" data-tutorial-index="4" aria-label="5번째 카드"></button>
-                </nav>
-                <div class="tutorial-navigation">
-                    <button type="button" id="tutorial-prev" class="secondary-button" disabled>이전</button>
-                    <button type="button" id="tutorial-next">Naify 알아보기</button>
-                    <button type="button" id="tutorial-done" hidden>좋아요, 시작할게요!</button>
-                </div>
-                <button type="button" id="tutorial-skip" class="tutorial-skip">건너뛰기</button>
-            </div>
-        </dialog>
+이미지最優先,서술·대사極小,必須外출력禁</textarea></div>
+            <details id="tour-trouble"><summary>그림이 안 보여요</summary><p>유저노트나 대화 프로필에 규칙을 저장했는지 확인하세요. 새 메시지를 보낸 뒤 대기열을 확인하고, 생성에 실패했다면 서버 로그의 오류를 확인하세요.</p></details>
+            <footer><button id="tutorial-prev" class="secondary-button">이전</button><button id="tutorial-next">다음</button></footer>
+        </aside>
         <dialog id="action-dialog" class="action-dialog" aria-labelledby="action-dialog-title">
             <form id="action-form" method="dialog">
                 <div class="image-dialog-heading"><h2 id="action-dialog-title"></h2><button type="button" id="action-close" data-dialog-dismiss class="secondary-button icon-button" aria-label="닫기"></button></div>
@@ -538,6 +465,6 @@ NAI4.5 Danbooru英태그限,自然語·文·Base·화풍·품질禁
             <button type="button" id="revert-settings" class="secondary-button" disabled>되돌리기</button>
             <button type="button" id="save-button" disabled>설정 저장</button>
         </div>
-        <script src="/static/manager.js?v=1.2.0" defer></script>
+        <script src="/static/manager.js?v=1.2.0-tour2" defer></script>
     </body>
 </html>

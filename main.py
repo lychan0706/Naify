@@ -230,6 +230,18 @@ async def home(request: Request) -> fastapi.Response:
     return response
 
 
+@app.get("/tutorial/status")
+def tutorial_status() -> dict[str, bool]:
+    return {"seen": (DATA_DIR / "overlay-tour.seen").is_file()}
+
+
+@app.post("/tutorial/seen")
+def mark_tutorial_seen(request: Request) -> dict[str, bool]:
+    verify_manager_request(request)
+    (DATA_DIR / "overlay-tour.seen").touch()
+    return {"seen": True}
+
+
 @app.get("/server/status")
 def get_server_status() -> dict[str, Any]:
     """현재 이미지 요청 포트 및 바인딩 오류 정보 반환."""
@@ -377,6 +389,37 @@ def create_preset(data: PresetName, request: Request) -> dict[str, str]:
     response = {"name": name}
 
     return response
+
+
+@app.post("/presets/example", status_code=201)
+def create_example_preset(request: Request) -> dict[str, str]:
+    """예시 그림체를 새 프리셋으로 저장하고 활성화한다."""
+    verify_manager_request(request, "manage-preset")
+    with config_lock:
+        store = naify_preset_store.model_copy(deep=True)
+        name = "예시 그림체"
+        suffix = 2
+        while name in store.presets:
+            name = f"예시 그림체 {suffix}"
+            suffix += 1
+        example = store.presets[store.active_preset].model_copy(deep=True)
+        example.prompt.base_prompt = "masterpiece, best quality, very aesthetic, incredibly absurdres, highly detailed"
+        example.prompt.negative_prompt = (
+            "text, logo, watermark, too many watermarks, blank page, text-only page, reference, username, signature, "
+            "artist collaboration, variant set, large variant set, 4koma, 2koma, toon (style), chibi, turnaround, "
+            "film grain, monochrome, dithering, halftone, screentones, dated, old, 1990s (style), mutation, "
+            "deformed, distorted, disfigured, artistic error, distorted anatomy, anatomical structure error, "
+            "asymmetrical face, unnatural hair, bad eyes, cloudy eyes, blank eyes, bad proportions, bad limb, "
+            "extra digits, fewer digits, bad legs, extra legs, amputee, distorted composition, bad perspective, "
+            "multiple views, negative space, animation error, chromatic aberration, disorganized colors, scan artifacts, "
+            "jpeg artifacts, vertical lines, vertical banding, worst quality, bad quality, lowres, blurry, upscaled, "
+            "fewer details, unfinished, incomplete, amateur, cheesy, unsatisfactory, inadequate, deficient, subpar, "
+            "poor, displeasing, very displeasing, bad illustration, bad portrait, sketch"
+        )
+        store.presets[name] = example
+        store.active_preset = name
+        commit_presets(store)
+    return {"name": name}
 
 
 @app.put("/presets")
