@@ -8,17 +8,36 @@ import unittest
 from queue import Queue
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import uvicorn
+import main
 
 from core import naify_image_fetcher, naify_server
 from core.naify_config import NaifyConfig, NaifySecrets
 
 
 class ManagerLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_close_beacon_only_retires_its_current_stream(self) -> None:
+        first, second = uuid4(), uuid4()
+        old, current, other = object(), object(), object()
+        state = SimpleNamespace(manager_streams={first: current, second: other}, manager_disconnected_at=None)
+        app = SimpleNamespace(state=state)
+        request = SimpleNamespace(app=app, headers={"origin": main.MANAGER_ORIGIN})
+        main.disconnect_manager(app, first, old)
+        self.assertIs(state.manager_streams[first], current)
+        await main.manager_closed(request, first)
+        self.assertEqual(state.manager_streams, {second: other})
+        self.assertIsNone(state.manager_disconnected_at)
+        await main.manager_closed(request, second)
+        last_close = state.manager_disconnected_at
+        self.assertIsNotNone(last_close)
+        main.disconnect_manager(app, second, other)
+        self.assertEqual(state.manager_disconnected_at, last_close)
+
     async def test_last_connection_triggers_shutdown(self) -> None:
         app = SimpleNamespace(state=SimpleNamespace(
-            shutting_down=False, manager_connections=0,
+            shutting_down=False, manager_streams={},
             manager_disconnected_at=time.monotonic() - 2.0
         ))
         with patch.object(naify_server, "MANAGER_WATCH_INTERVAL", 0.001), \
@@ -28,7 +47,7 @@ class ManagerLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reconnected_manager_keeps_server_running(self) -> None:
         app = SimpleNamespace(state=SimpleNamespace(
-            shutting_down=False, manager_connections=1,
+            shutting_down=False, manager_streams={'tab': object()},
             manager_disconnected_at=None
         ))
         with patch.object(naify_server, "MANAGER_WATCH_INTERVAL", 0.001), \
@@ -43,7 +62,7 @@ class ManagerLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_never_connected_manager_does_not_trigger_shutdown(self) -> None:
         app = SimpleNamespace(state=SimpleNamespace(
-            shutting_down=False, manager_connections=0,
+            shutting_down=False, manager_streams={},
             manager_disconnected_at=None
         ))
         with patch.object(naify_server, "MANAGER_WATCH_INTERVAL", 0.001), \

@@ -22,8 +22,8 @@ MANAGER_HOST = "127.0.0.1"
 MANAGER_PORT = 8000
 COMPACT_PORT = 80
 MANAGER_ORIGIN = f"http://{MANAGER_HOST}:{MANAGER_PORT}"
-MANAGER_DISCONNECT_GRACE = 1.0
-MANAGER_WATCH_INTERVAL = 0.5
+MANAGER_DISCONNECT_GRACE = 0.8
+MANAGER_WATCH_INTERVAL = 0.1
 COMPACT_RETRY_INTERVAL = 3.0
 
 
@@ -84,7 +84,7 @@ async def watch_manager(app: fastapi.FastAPI) -> None:
         disconnected_at = app.state.manager_disconnected_at
 
         if (
-            app.state.manager_connections == 0
+            not app.state.manager_streams
             and disconnected_at is not None
             and time.monotonic() - disconnected_at >= MANAGER_DISCONNECT_GRACE
         ):

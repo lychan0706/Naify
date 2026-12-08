@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote_plus
-from uuid import uuid4
+from uuid import UUID, uuid4
 from hashlib import sha256
 
 import fastapi
@@ -63,7 +63,7 @@ async def lifespan(app: fastapi.FastAPI) -> AsyncIterator[None]:
 
     app.state.shutting_down = False
     app.state.active_requests = 0
-    app.state.manager_connections = 0
+    app.state.manager_streams = {}
     app.state.manager_disconnected_at = None
     app.state.api_key_status = await asyncio.to_thread(
         naify_api_work.validate_api_key, naify_secrets.nai_api_key
@@ -96,7 +96,7 @@ app = fastapi.FastAPI(debug=False, lifespan=lifespan)
 app.state.shutting_down = False
 app.state.active_requests = 0
 app.state.request_condition = threading.Condition()
-app.state.manager_connections = 0
+app.state.manager_streams = {}
 app.state.manager_disconnected_at = None
 
 
@@ -254,18 +254,39 @@ def get_server_status() -> dict[str, Any]:
     return response
 
 
+def disconnect_manager(app: fastapi.FastAPI, tab: UUID, connection: object) -> None:
+    """오래된 스트림의 종료가 새 연결까지 제거하지 않도록 한다."""
+    if app.state.manager_streams.get(tab) is not connection:
+        return
+    del app.state.manager_streams[tab]
+    if not app.state.manager_streams:
+        app.state.manager_disconnected_at = time.monotonic()
+
+
+@app.post("/manager/closed", status_code=204)
+async def manager_closed(request: Request, tab: UUID) -> fastapi.Response:
+    verify_manager_request(request)
+    connection = request.app.state.manager_streams.get(tab)
+    if connection is not None:
+        disconnect_manager(request.app, tab, connection)
+    return fastapi.Response(status_code=204)
+
+
 @app.get("/logs/stream")
-async def stream_logs(request: Request) -> StreamingResponse:
+async def stream_logs(request: Request, tab: UUID | None = None) -> StreamingResponse:
     """실시간 로그 및 구조화된 대기열 상태 SSE 전송."""
     async def generate_events() -> AsyncIterator[str]:
         """Manager 연결 추적, 로그 전송 및 상태 스냅샷 생성."""
         app = request.app
-        app.state.manager_connections += 1
+        key = tab or uuid4()
+        connection = object()
+        app.state.manager_streams[key] = connection
         app.state.manager_disconnected_at = None
         last_seen_id = 0
         previous_snapshot = None
         try:
-            while not app.state.shutting_down and not await request.is_disconnected():
+            while (not app.state.shutting_down and app.state.manager_streams.get(key) is connection
+                   and not await request.is_disconnected()):
                 # 생성 중 프리뷰 및 진행률의 짧은 갱신 주기.
                 if previous_snapshot and previous_snapshot["active"] is not None:
                     new_logs = await asyncio.to_thread(wait_for_logs, last_seen_id, 0.2)
@@ -287,9 +308,7 @@ async def stream_logs(request: Request) -> StreamingResponse:
                 if not new_logs:
                     yield ": heartbeat\n\n"
         finally:
-            app.state.manager_connections -= 1
-            if app.state.manager_connections == 0:
-                app.state.manager_disconnected_at = time.monotonic()
+            disconnect_manager(app, key, connection)
 
     log_stream = StreamingResponse(
         generate_events(),

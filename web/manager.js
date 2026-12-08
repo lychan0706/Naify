@@ -2156,6 +2156,7 @@ setInterval(updateGenerationTimer, 100);
 
 // 09. SSE 연결 및 로그 전송.
 let serverLogStream = null;
+let managerTabId;
 const CONNECTION_TIMEOUT_MS = 10000;
 let connectionTimeout = null;
 let lastRenderedId = 0;
@@ -2289,7 +2290,8 @@ function connectServerLogs() {
     const help = getInput("connection-help");
     setStatus(status, "● 연결 중...");
     help.hidden = true;
-    const stream = new EventSource("/logs/stream");
+    managerTabId = crypto.randomUUID();
+    const stream = new EventSource("/logs/stream?tab=" + managerTabId);
     serverLogStream = stream;
 
     stream.onopen = () => {
@@ -3164,7 +3166,12 @@ async function refreshServerPort() {
     }
 }
 
-window.addEventListener("pagehide", closeServerLogs);
+window.addEventListener("pagehide", () => {
+    if (serverLogStream && !updateRestarting) {
+        navigator.sendBeacon("/manager/closed?tab=" + managerTabId, "");
+    }
+    closeServerLogs();
+});
 window.addEventListener("pageshow", (event) => {
     if (event.persisted) connectServerLogs();
 });
